@@ -7,10 +7,13 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import health
+from app.api import data_sources, health
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.core.middleware import RequestIDMiddleware
+from app.database.connection.manager import ConnectionManager
+from app.database.connection.registry import create_default_registry
+from app.database.connection.secrets import SecretsCipher
 from app.db.session import dispose_db, init_db
 
 logger = structlog.get_logger("contextiq.app")
@@ -27,15 +30,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             json_logs=app_settings.is_production,
         )
         init_db(app, app_settings)
+
+        encryption_key = app_settings.SECRETS_ENCRYPTION_KEY
+        if not encryption_key and app_settings.APP_ENV == "test":
+            encryption_key = SecretsCipher.generate_key()
+
+        registry = create_default_registry()
+        cipher = SecretsCipher(encryption_key)
+        connection_manager = ConnectionManager(registry=registry, cipher=cipher)
+
+        app.state.connection_manager = connection_manager
+        app.state.scan_cache = {}
+
         logger.info(
             "backend_started",
             app_name=app_settings.APP_NAME,
             version=app_settings.APP_VERSION,
             environment=app_settings.APP_ENV,
+            dialects=registry.supported_dialects(),
         )
         try:
             yield
         finally:
+            await connection_manager.close_all()
             await dispose_db(app)
             logger.info("backend_stopped")
 
@@ -61,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application.include_router(health.router)
     application.include_router(health.router, prefix=app_settings.API_V1_PREFIX)
+    application.include_router(data_sources.router, prefix=app_settings.API_V1_PREFIX)
 
     return application
 

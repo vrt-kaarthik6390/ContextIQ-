@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     DB_MAX_OVERFLOW: int = 10
     DB_HEALTH_TIMEOUT_SECONDS: float = 2.0
 
+    SECRETS_ENCRYPTION_KEY: str = ""
+    DEFAULT_QUERY_MAX_ROWS: int = 1000
+    DEFAULT_QUERY_TIMEOUT_SECONDS: float = 15.0
+
     CORS_ORIGINS: Annotated[list[str], NoDecode] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
