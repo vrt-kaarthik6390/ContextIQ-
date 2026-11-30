@@ -82,6 +82,7 @@ services:
       DEMO_PG_PORT: "5432"
       DEMO_MYSQL_HOST: demo-mysql
       DEMO_MYSQL_PORT: "3306"
+      OPENMETADATA_URL: http://openmetadata-server:8585/api
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     volumes:
@@ -127,3 +128,7 @@ volumes:
   backend_venv:
   frontend_node_modules:
   frontend_next:
+
+networks:
+  default:
+    name: contextiq-net

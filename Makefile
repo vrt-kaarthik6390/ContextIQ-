@@ -1,7 +1,8 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
+OM_COMPOSE := docker compose -f docker-compose.openmetadata.yml
 
-.PHONY: up down logs restart test test-integration lint migrate seed-demo register-demo psql clean
+.PHONY: up down logs restart test test-integration lint migrate seed-demo register-demo psql clean om-up om-down om-logs om-seed
 
 up:
 	$(COMPOSE) up -d --build
@@ -39,3 +40,16 @@ psql:
 
 clean:
 	$(COMPOSE) down -v --remove-orphans
+
+om-up:
+	@docker network inspect contextiq-net >/dev/null 2>&1 || docker network create contextiq-net
+	$(OM_COMPOSE) up -d
+
+om-down:
+	$(OM_COMPOSE) down
+
+om-logs:
+	$(OM_COMPOSE) logs -f
+
+om-seed:
+	infrastructure/openmetadata/.venv/bin/python infrastructure/scripts/setup_openmetadata_demo.py

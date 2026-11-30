@@ -7,7 +7,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import data_sources, health
+from app.api import data_sources, health, metadata
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.core.middleware import RequestIDMiddleware
@@ -15,6 +15,7 @@ from app.database.connection.manager import ConnectionManager
 from app.database.connection.registry import create_default_registry
 from app.database.connection.secrets import SecretsCipher
 from app.db.session import dispose_db, init_db
+from app.metadata.providers.factory import MetadataProviderFactory
 
 logger = structlog.get_logger("contextiq.app")
 
@@ -38,9 +39,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         registry = create_default_registry()
         cipher = SecretsCipher(encryption_key)
         connection_manager = ConnectionManager(registry=registry, cipher=cipher)
+        scan_cache: dict = {}
 
         app.state.connection_manager = connection_manager
-        app.state.scan_cache = {}
+        app.state.scan_cache = scan_cache
+        app.state.metadata_provider_factory = MetadataProviderFactory(
+            cipher=cipher,
+            session_factory=app.state.db_session_factory,
+            connection_manager=connection_manager,
+            scan_cache=scan_cache,
+        )
 
         logger.info(
             "backend_started",
@@ -79,6 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(health.router)
     application.include_router(health.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(data_sources.router, prefix=app_settings.API_V1_PREFIX)
+    application.include_router(metadata.router, prefix=app_settings.API_V1_PREFIX)
 
     return application
 

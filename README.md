@@ -6,17 +6,17 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 
 - Windows 11 + WSL2 (Ubuntu 24.04) with project files on the Linux filesystem (`~/projects/contextiq`)
 - Docker Engine + Docker Compose v2 (`docker compose`)
-- Python 3.12 + `uv` (for host-side backend commands, optional when using Docker)
-- Node.js 20+ LTS + `npm` (for host-side frontend commands, optional when using Docker)
+- Python 3.12 + `uv`
+- Node.js 20+ LTS + `npm`
 
 ## Quick Start
 
-1. Copy the example environment file and set strong local passwords + a Fernet `SECRETS_ENCRYPTION_KEY`:
+1. Copy the example environment file and populate local passwords + a Fernet `SECRETS_ENCRYPTION_KEY`:
    ```bash
    cp .env.example .env
    python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
    ```
-2. Start all services (ContextIQ DB, demo PostgreSQL, demo MySQL 8.4, FastAPI backend, Next.js frontend):
+2. Start the core stack (ContextIQ DB, demo PostgreSQL, demo MySQL 8.4, FastAPI backend, Next.js frontend):
    ```bash
    make up
    ```
@@ -26,7 +26,12 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
    make seed-demo
    make register-demo
    ```
-4. Open the status page at `http://localhost:3000` and inspect API docs at `http://localhost:8000/docs`.
+4. *(Optional)* Start OpenMetadata `2.1.1` on the shared `contextiq-net` network (`http://localhost:8585`), generate the `ingestion-bot` JWT token in the UI into `.env` (`OPENMETADATA_JWT_TOKEN`), and seed demo metadata:
+   ```bash
+   make om-up
+   make om-seed
+   ```
+5. Open the status page at `http://localhost:3000` and inspect API docs at `http://localhost:8000/docs`.
 
 ## Service Ports
 
@@ -37,24 +42,34 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 | ContextIQ PostgreSQL 16 | `5433` | `postgresql://contextiq:<password>@localhost:5433/contextiq` |
 | Demo PostgreSQL 16 | `5434` | `postgresql://contextiq_ro:<password>@localhost:5434/demo_ecommerce` |
 | Demo MySQL 8.4 | `3307` | `mysql://contextiq_ro:<password>@localhost:3307/core` |
+| OpenMetadata UI / API *(optional)* | `8585` | `http://localhost:8585` |
+| OpenMetadata Admin / Health *(optional)* | `8586` | `http://localhost:8586/healthcheck` |
 
 ## Make Targets
 
-- `make up` — Build and start all containers in detached mode (`docker compose up -d --build`)
-- `make down` — Stop and remove containers
-- `make logs` — Tail logs from all services
-- `make restart` — Restart running services
-- `make migrate` — Run `alembic upgrade head` inside the backend container
-- `make seed-demo` — Deterministically seed `raw`, `core`, and `analytics` in both demo DBs and create `contextiq_ro`
-- `make register-demo` — Register both demo DBs through `POST /api/v1/data-sources` and test connectivity
-- `make test` — Run unit & non-integration `pytest` suite inside the backend container
-- `make test-integration` — Run parametrized PostgreSQL + MySQL integration tests (`-m integration`)
-- `make lint` — Run backend `ruff` and frontend `eslint` checks inside containers
+### Core Stack & Testing
+- `make up` — Build and start core containers (`docker compose up -d --build`)
+- `make down` — Stop and remove core containers
+- `make logs` — Tail core service logs
+- `make restart` — Restart core services
+- `make migrate` — Run `alembic upgrade head` inside `backend`
+- `make seed-demo` — Seed `raw`, `core`, and `analytics` in both demo DBs with `contextiq_ro`
+- `make register-demo` — Register both demo DBs through `POST /api/v1/data-sources`
+- `make test` — Run unit & non-integration `pytest` suite (`-m "not integration"`)
+- `make test-integration` — Run live integration suite (`-m integration`)
+- `make lint` — Run backend `ruff` and frontend `eslint`
 - `make psql` — Open an interactive `psql` shell in `contextiq-db`
-- `make clean` — Stop containers and remove volumes
+- `make clean` — Stop core containers and remove volumes
+
+### Optional OpenMetadata Stack
+- `make om-up` — Start OpenMetadata `2.1.1` (`docker-compose.openmetadata.yml`) on `contextiq-net`
+- `make om-down` — Stop OpenMetadata containers
+- `make om-logs` — Tail OpenMetadata logs
+- `make om-seed` — Ingest `demo_pg` metadata + view lineage via standalone `openmetadata-ingestion` CLI and create glossary, owners, and PII tags
 
 ## Memory Budget
 
+### Core Stack (`docker-compose.yml`)
 | Service | Memory Limit | CPU Limit |
 | --- | --- | --- |
 | `postgres` | `512m` | `1.0` |
@@ -62,16 +77,25 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 | `demo-mysql` | `512m` | `1.0` |
 | `backend` | `512m` | `1.0` |
 | `frontend` | `1g` | `1.5` |
-| **Total** | **2,816m (2.75 GiB)** | **5.0** |
+| **Core Total** | **2,816m (2.75 GiB)** | **5.0** |
+
+### Optional OpenMetadata Stack (`docker-compose.openmetadata.yml`)
+| Service | Memory Limit | CPU Limit |
+| --- | --- | --- |
+| `om-postgres` | `512m` | `0.5` |
+| `om-elasticsearch` | `1280m` | `1.0` |
+| `openmetadata-server` | `1536m` | `1.5` |
+| **OpenMetadata Running Total** | **3,328m (3.25 GiB)** | **3.0** |
 
 ## Documentation
 
 - [Frozen Architecture Decisions](docs/decisions/ADR-0001-frozen-architecture.md)
 - [Database Adapter Framework & Demo ERD](docs/architecture/database-adapters.md)
+- [Metadata Adapter Framework](docs/architecture/metadata-adapters.md)
 - [Local Development Setup](docs/setup/local-dev.md)
 
 ## Troubleshooting (WSL2 / Docker)
 
-- **Port mapping:** ContextIQ PostgreSQL uses host port `5433`, demo PostgreSQL uses `5434`, and demo MySQL uses `3307` so none clash with local host databases. Inside containers, services connect via `postgres:5432`, `demo-pg:5432`, and `demo-mysql:3306`.
-- **File watching / slow mounts:** Keep the repository inside `~/projects/contextiq` on the WSL2 ext4 filesystem, never `/mnt/c`.
-- **Stale container dependencies:** After updating `backend/pyproject.toml` or `frontend/package.json`, run `make up` to rebuild and sync dependencies.
+- **Port mapping:** ContextIQ PostgreSQL uses `5433`, demo PostgreSQL uses `5434`, demo MySQL uses `3307`, and OpenMetadata PostgreSQL uses `5435` so none clash with host services.
+- **File watching / slow mounts:** Keep the repository under `~/projects/contextiq` on the WSL2 ext4 filesystem, never `/mnt/c`.
+- **OpenMetadata memory:** Stop OpenMetadata with `make om-down` when working on phases that do not require it (`LocalRegistryAdapter` handles the no-catalog path automatically).

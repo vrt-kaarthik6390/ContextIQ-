@@ -40,4 +40,8 @@ testpaths = ["tests"]
 markers = [
     "db: tests requiring a live PostgreSQL instance",
     "integration: tests requiring live demo PostgreSQL and MySQL containers",
+    "requires_openmetadata: tests requiring live OpenMetadata container",
+]
+filterwarnings = [
+    "ignore:Field name \"schema\" in \"ProviderCapabilities\" shadows an attribute in parent \"BaseModel\":UserWarning",
 ]

@@ -35,3 +35,6 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# OpenMetadata standalone ingestion venv
+infrastructure/openmetadata/.venv/

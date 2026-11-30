@@ -1,0 +1,1 @@
+"""Metadata catalog provider implementations."""
