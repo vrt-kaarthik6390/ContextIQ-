@@ -92,6 +92,8 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 - [Frozen Architecture Decisions](docs/decisions/ADR-0001-frozen-architecture.md)
 - [Database Adapter Framework & Demo ERD](docs/architecture/database-adapters.md)
 - [Metadata Adapter Framework](docs/architecture/metadata-adapters.md)
+- [MCP Integration Architecture](docs/architecture/mcp.md)
+- [MCP SDK & Server Research Notes](docs/architecture/mcp-research.md)
 - [Local Development Setup](docs/setup/local-dev.md)
 
 ## Troubleshooting (WSL2 / Docker)

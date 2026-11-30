@@ -7,7 +7,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import data_sources, health, metadata
+from app.api import data_sources, health, mcp, metadata
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.core.middleware import RequestIDMiddleware
@@ -15,6 +15,7 @@ from app.database.connection.manager import ConnectionManager
 from app.database.connection.registry import create_default_registry
 from app.database.connection.secrets import SecretsCipher
 from app.db.session import dispose_db, init_db
+from app.mcp.client_manager import McpClientManager
 from app.metadata.providers.factory import MetadataProviderFactory
 
 logger = structlog.get_logger("contextiq.app")
@@ -39,15 +40,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         registry = create_default_registry()
         cipher = SecretsCipher(encryption_key)
         connection_manager = ConnectionManager(registry=registry, cipher=cipher)
+        mcp_client_manager = McpClientManager()
         scan_cache: dict = {}
 
+        app.state.secrets_cipher = cipher
         app.state.connection_manager = connection_manager
+        app.state.mcp_client_manager = mcp_client_manager
         app.state.scan_cache = scan_cache
         app.state.metadata_provider_factory = MetadataProviderFactory(
             cipher=cipher,
             session_factory=app.state.db_session_factory,
             connection_manager=connection_manager,
             scan_cache=scan_cache,
+            mcp_client_manager=mcp_client_manager,
         )
 
         logger.info(
@@ -60,6 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            await mcp_client_manager.close_all()
             await connection_manager.close_all()
             await dispose_db(app)
             logger.info("backend_stopped")
@@ -88,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(health.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(data_sources.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(metadata.router, prefix=app_settings.API_V1_PREFIX)
+    application.include_router(mcp.router, prefix=app_settings.API_V1_PREFIX)
 
     return application
 

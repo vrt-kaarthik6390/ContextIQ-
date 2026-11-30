@@ -109,6 +109,7 @@ class MetadataAsset(BaseModel):
     owners: list[Owner] = Field(default_factory=list)
     glossary_terms: list[GlossaryTerm] = Field(default_factory=list)
     schema_fields: list[SchemaField] = Field(default_factory=list)
+    retrieval_path: Literal["mcp", "native"] | None = None
     retrieved_at: datetime
     raw: dict[str, Any] = Field(default_factory=dict)
 
@@ -121,4 +122,5 @@ class LineageGraph(BaseModel):
     nodes: list[MetadataAsset] = Field(default_factory=list)
     edges: list[LineageEdge] = Field(default_factory=list)
     provider: str
+    retrieval_path: Literal["mcp", "native"] | None = None
     retrieved_at: datetime

@@ -199,11 +199,7 @@ def build_datahub_mock_transport() -> httpx.MockTransport:
                 },
             ]
             if needle not in ("*", ""):
-                terms = [
-                    t
-                    for t in terms
-                    if needle in t["entity"]["properties"]["name"].lower()
-                ]
+                terms = [t for t in terms if needle in t["entity"]["properties"]["name"].lower()]
             return httpx.Response(200, json={"data": {"search": {"searchResults": terms}}})
 
         if "SearchLineage" in query:
