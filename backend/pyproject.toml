@@ -8,15 +8,23 @@ dependencies = [
     "alembic==1.20.1",
     "asyncmy==0.2.18",
     "asyncpg==0.32.0",
+    "chromadb-client==1.5.9",
     "cryptography==50.0.2",
     "fastapi==0.165.0",
+    "google-genai==3.7.0",
     "greenlet==3.5.6",
     "mcp==2.3.0",
+    "openai==3.63.0",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.3",
+    "pypdf==7.2.0",
+    "python-docx==1.2.0",
+    "python-multipart==0.0.34",
+    "sentence-transformers==6.3.0",
     "sqlalchemy==2.1.9",
     "sqlglot==30.37.0",
     "structlog==26.1.0",
+    "torch==2.15.0",
     "uvicorn[standard]==0.55.0",
 ]
 
@@ -27,6 +35,14 @@ dev = [
     "pytest-asyncio==1.5.0",
     "ruff==0.17.6",
 ]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.ruff]
 target-version = "py312"
@@ -41,8 +57,10 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 markers = [
     "db: tests requiring a live PostgreSQL instance",
-    "integration: tests requiring live demo PostgreSQL and MySQL containers",
+    "integration: tests requiring live demo PostgreSQL, MySQL, or ChromaDB containers",
     "requires_openmetadata: tests requiring live OpenMetadata container",
+    "live_llm: optional live test against Gemini or OpenAI-compatible endpoint (opt-in)",
+    "slow: tests downloading/running local sentence-transformers CPU model",
 ]
 filterwarnings = [
     "ignore:Field name \"schema\" in \"ProviderCapabilities\" shadows an attribute in parent \"BaseModel\":UserWarning",

@@ -126,6 +126,7 @@ async def _ensure_term(
         term.status = status
         term.owner_id = owner_id
         term.source_provider = source_provider
+        term.pending_catalog_updates = {}
     await session.flush()
     await sync_glossary_term_to_graph(session, term)
     return term
@@ -257,7 +258,7 @@ async def seed_all(session: AsyncSession) -> dict[str, int]:
         session,
         key="active_user_30d",
         name="Active User",
-        description="Distinct customer with >= 1 qualifying session in trailing 30 days.",
+        description="Distinct customer who generated at least one product event in the period.",
         synonyms=["MAU Eligible User", "Monthly Active Customer"],
         status="approved",
         owner_id=analytics_team.id,

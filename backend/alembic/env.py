@@ -16,6 +16,7 @@ from app.governance import models as _governance_models  # noqa: F401
 from app.mcp import models as _mcp_models  # noqa: F401
 from app.metadata.providers import models as _metadata_provider_models  # noqa: F401
 from app.metadata.registry import models as _metadata_registry_models  # noqa: F401
+from app.rag import models as _rag_models  # noqa: F401
 
 config = context.config
 

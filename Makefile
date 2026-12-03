@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 OM_COMPOSE := docker compose -f docker-compose.openmetadata.yml
 
-.PHONY: up down logs restart test test-integration lint migrate seed-demo register-demo seed-semantics psql clean om-up om-down om-logs om-seed
+.PHONY: up down logs restart test test-integration lint migrate seed-demo register-demo seed-semantics seed-docs psql clean om-up om-down om-logs om-seed
 
 up:
 	$(COMPOSE) up -d --build
@@ -37,6 +37,9 @@ register-demo:
 
 seed-semantics:
 	$(COMPOSE) exec -T backend uv run python /infrastructure/scripts/seed_semantics.py
+
+seed-docs:
+	$(COMPOSE) exec -T backend uv run python /infrastructure/scripts/seed_docs.py
 
 psql:
 	@set -a && source .env && set +a && $(COMPOSE) exec postgres psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"

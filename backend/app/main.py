@@ -7,7 +7,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import context, data_sources, governance, health, mcp, metadata
+from app.api import context, data_sources, documents, governance, health, mcp, metadata, retrieve
 from app.context_graph.ingestion.sync import GraphSyncService
 from app.context_graph.service import ContextGraphService
 from app.core.config import Settings, get_settings
@@ -18,8 +18,13 @@ from app.database.connection.registry import create_default_registry
 from app.database.connection.secrets import SecretsCipher
 from app.db.session import dispose_db, init_db
 from app.governance.service import GovernanceService
+from app.llm.factory import create_embedding_client, create_llm_client
 from app.mcp.client_manager import McpClientManager
 from app.metadata.providers.factory import MetadataProviderFactory
+from app.rag.baseline import VectorOnlyBaselineRetriever
+from app.rag.ingestion.pipeline import DocumentIngestionService
+from app.rag.retrieval.hybrid import HybridRetriever
+from app.rag.vectorstore import ChromaVectorStore
 
 logger = structlog.get_logger("contextiq.app")
 
@@ -62,6 +67,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         context_graph_service = ContextGraphService(sync_service=sync_service)
         governance_service = GovernanceService(metadata_factory=metadata_factory)
 
+        use_fake_clients = app_settings.APP_ENV == "test"
+        llm_client = create_llm_client(app_settings, force_fake=use_fake_clients)
+        embedding_client = create_embedding_client(app_settings, force_fake=use_fake_clients)
+        vector_store = ChromaVectorStore(
+            host=app_settings.CHROMA_HOST,
+            port=app_settings.CHROMA_PORT,
+            collection_name=app_settings.CHROMA_COLLECTION,
+        )
+        document_ingestion_service = DocumentIngestionService(
+            embedding_client=embedding_client,
+            vector_store=vector_store,
+            batch_size=app_settings.EMBEDDING_BATCH_SIZE,
+        )
+        hybrid_retriever = HybridRetriever(
+            embedding_client=embedding_client,
+            vector_store=vector_store,
+            graph_weight=app_settings.RAG_GRAPH_WEIGHT,
+            vector_weight=app_settings.RAG_VECTOR_WEIGHT,
+            rrf_k=app_settings.RAG_RRF_K,
+        )
+        baseline_retriever = VectorOnlyBaselineRetriever(
+            embedding_client=embedding_client,
+            vector_store=vector_store,
+        )
+
         app.state.secrets_cipher = cipher
         app.state.connection_manager = connection_manager
         app.state.mcp_client_manager = mcp_client_manager
@@ -70,6 +100,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.context_graph_sync_service = sync_service
         app.state.context_graph_service = context_graph_service
         app.state.governance_service = governance_service
+        app.state.llm_client = llm_client
+        app.state.embedding_client = embedding_client
+        app.state.vector_store = vector_store
+        app.state.document_ingestion_service = document_ingestion_service
+        app.state.hybrid_retriever = hybrid_retriever
+        app.state.baseline_retriever = baseline_retriever
 
         logger.info(
             "backend_started",
@@ -77,10 +113,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             version=app_settings.APP_VERSION,
             environment=app_settings.APP_ENV,
             dialects=registry.supported_dialects(),
+            llm_provider=llm_client.provider_name,
+            embedding_provider=embedding_client.provider_name,
         )
         try:
             yield
         finally:
+            await llm_client.close()
+            await embedding_client.close()
             await mcp_client_manager.close_all()
             await connection_manager.close_all()
             await dispose_db(app)
@@ -113,6 +153,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(mcp.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(context.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(governance.router, prefix=app_settings.API_V1_PREFIX)
+    application.include_router(documents.router, prefix=app_settings.API_V1_PREFIX)
+    application.include_router(retrieve.router, prefix=app_settings.API_V1_PREFIX)
 
     return application
 

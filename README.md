@@ -39,6 +39,7 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 | --- | --- | --- |
 | Frontend (Next.js) | `3000` | `http://localhost:3000` |
 | Backend (FastAPI) | `8000` | `http://localhost:8000` |
+| ChromaDB | `8001` | `http://localhost:8001` |
 | ContextIQ PostgreSQL 16 | `5433` | `postgresql://contextiq:<password>@localhost:5433/contextiq` |
 | Demo PostgreSQL 16 | `5434` | `postgresql://contextiq_ro:<password>@localhost:5434/demo_ecommerce` |
 | Demo MySQL 8.4 | `3307` | `mysql://contextiq_ro:<password>@localhost:3307/core` |
@@ -56,6 +57,7 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 - `make seed-demo` — Seed `raw`, `core`, and `analytics` in both demo DBs with `contextiq_ro`
 - `make register-demo` — Register both demo DBs through `POST /api/v1/data-sources`
 - `make seed-semantics` — Seed demo business metrics, glossary terms, policies, and deliberate conflict cases
+- `make seed-docs` — Ingest `docs-demo/` documents into PostgreSQL, ChromaDB, and CECG
 - `make test` — Run unit & non-integration `pytest` suite (`-m "not integration"`)
 - `make test-integration` — Run live integration suite (`-m integration`)
 - `make lint` — Run backend `ruff` and frontend `eslint`
@@ -76,9 +78,10 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 | `postgres` | `512m` | `1.0` |
 | `demo-pg` | `256m` | `0.5` |
 | `demo-mysql` | `512m` | `1.0` |
-| `backend` | `512m` | `1.0` |
+| `backend` | `1g` | `1.0` |
+| `chromadb` | `512m` | `0.75` |
 | `frontend` | `1g` | `1.5` |
-| **Core Total** | **2,816m (2.75 GiB)** | **5.0** |
+| **Core Total** | **3,840m (3.75 GiB)** | **5.75** |
 
 ### Optional OpenMetadata Stack (`docker-compose.openmetadata.yml`)
 | Service | Memory Limit | CPU Limit |
@@ -97,6 +100,7 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 - [MCP SDK & Server Research Notes](docs/architecture/mcp-research.md)
 - [Canonical Enterprise Context Graph (CECG)](docs/architecture/context-graph.md)
 - [Business Semantics & Governance](docs/architecture/governance.md)
+- [Hybrid RAG & LLM Layer](docs/architecture/rag.md)
 - [Local Development Setup](docs/setup/local-dev.md)
 
 ## Troubleshooting (WSL2 / Docker)

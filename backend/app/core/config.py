@@ -31,11 +31,49 @@ class Settings(BaseSettings):
     DEFAULT_QUERY_MAX_ROWS: int = 1000
     DEFAULT_QUERY_TIMEOUT_SECONDS: float = 15.0
 
+    # LLM & Embeddings (Phase 6)
+    LLM_PROVIDER: Literal["gemini", "openai_compatible", "fake"] = "gemini"
+    LLM_MODEL: str = "gemini-3.8-flash"
+    LLM_BASE_URL: str = ""
+    GEMINI_API_KEY: str = ""
+    LLM_API_KEY: str = ""
+    EMBEDDING_PROVIDER: Literal["local", "gemini", "fake"] = "local"
+    EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
+    EMBEDDING_BATCH_SIZE: int = 32
+    LLM_MAX_CALLS_PER_QUESTION: int = 4
+    LLM_REQUESTS_PER_MINUTE: int = 10
+    LLM_CACHE_ENABLED: bool = True
+    LLM_CACHE_DIR: str = "/tmp/contextiq_llm_cache"
+
+    # ChromaDB & Hybrid RAG (Phase 6)
+    CHROMA_HOST: str = "chromadb"
+    CHROMA_PORT: int = 8000
+    CHROMA_COLLECTION: str = "contextiq_documents"
+    RAG_GRAPH_WEIGHT: float = 0.55
+    RAG_VECTOR_WEIGHT: float = 0.45
+    RAG_RRF_K: int = 60
+
     CORS_ORIGINS: Annotated[list[str], NoDecode] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ]
     API_V1_PREFIX: str = "/api/v1"
+
+    @field_validator("LLM_MODEL", mode="before")
+    @classmethod
+    def default_llm_model_if_blank(cls, value: str | None) -> str:
+        """Fall back to recommended Gemini free-tier model when .env leaves LLM_MODEL blank."""
+        if value is None or not str(value).strip():
+            return "gemini-3.8-flash"
+        return str(value).strip()
+
+    @field_validator("LLM_REQUESTS_PER_MINUTE", mode="before")
+    @classmethod
+    def default_rpm_if_blank(cls, value: str | int | None) -> int:
+        """Accept blank env values gracefully as 10 RPM."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return 10
+        return int(value)
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
