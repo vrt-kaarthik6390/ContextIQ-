@@ -6,7 +6,7 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 ## Frozen architecture decisions (do not change without asking me)
 - Backend: Python 3.12 + FastAPI. Frontend: Next.js (App Router) + React + TypeScript + Tailwind CSS.
 - Agent orchestration: LangGraph (stateful, conditional graph, not one giant agent).
-- LLM: OpenAI GPT, always behind our own LLM abstraction layer.
+- LLM: Google Gemini API (free tier) is the default provider, behind our own provider-agnostic abstraction layer in backend/app/llm/. Embeddings: LOCAL sentence-transformers by default (free, offline). OpenAI, xAI Grok, Groq, OpenRouter and Ollama must work through a generic openai_compatible provider by configuration only. No provider SDK may be imported outside backend/app/llm/.
 - Databases: adapter pattern, with a capabilities declaration per adapter. SQLAlchemy for relational, vendor SDKs for warehouses, native SDKs for NoSQL.
 - Metadata: provider adapter pattern (DataHub, OpenMetadata, Purview, Collibra, or none with a local ContextIQ registry).
 - MCP is one transport, not the foundation of everything: always keep a native API fallback.
@@ -26,6 +26,11 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 8. Generate SQL in the connected database's dialect; never assume one SQL dialect.
 9. Type hints everywhere in Python, strict TypeScript, async where I/O is involved, small focused modules, clear docstrings.
 10. Pin dependency versions. Before adding a dependency, check the current stable version rather than relying on memory.
+11. Free-tier quotas are a design constraint: every LLM call goes through a rate limiter with retry/backoff that honors 429 and retry-after, plus an on-disk response cache for development.
+12. Per-question LLM call budget (default max 4 calls per user question, configurable via LLM_MAX_CALLS_PER_QUESTION); prefer rule-based logic and deterministic code over LLM calls wherever possible.
+13. Free-tier prompts may be used by the provider for training: in development send only synthetic demo data; never secrets, PII or raw database rows.
+14. Always check the CURRENT Gemini documentation for model names, limits and structured-output support. Never rely on memory. Model names live in settings, never hardcoded.
+15. Wherever an earlier phase prompt mentions OpenAI, OPENAI_API_KEY or live_openai, interpret it as: provider-agnostic LLM layer, GEMINI_API_KEY, and the pytest marker live_llm.
 
 ## Environment
 - Windows 11 + WSL2 Ubuntu 24.04. All files live under ~/projects/contextiq on the Linux filesystem, never /mnt/c.
