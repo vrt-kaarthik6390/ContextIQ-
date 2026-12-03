@@ -12,6 +12,7 @@ from app.context_graph import models as _context_graph_models  # noqa: F401
 from app.core.config import get_settings
 from app.database.connection import models as _connection_models  # noqa: F401
 from app.db.base import Base
+from app.governance import models as _governance_models  # noqa: F401
 from app.mcp import models as _mcp_models  # noqa: F401
 from app.metadata.providers import models as _metadata_provider_models  # noqa: F401
 from app.metadata.registry import models as _metadata_registry_models  # noqa: F401

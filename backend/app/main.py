@@ -7,7 +7,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import context, data_sources, health, mcp, metadata
+from app.api import context, data_sources, governance, health, mcp, metadata
 from app.context_graph.ingestion.sync import GraphSyncService
 from app.context_graph.service import ContextGraphService
 from app.core.config import Settings, get_settings
@@ -17,6 +17,7 @@ from app.database.connection.manager import ConnectionManager
 from app.database.connection.registry import create_default_registry
 from app.database.connection.secrets import SecretsCipher
 from app.db.session import dispose_db, init_db
+from app.governance.service import GovernanceService
 from app.mcp.client_manager import McpClientManager
 from app.metadata.providers.factory import MetadataProviderFactory
 
@@ -59,6 +60,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             scan_cache=scan_cache,
         )
         context_graph_service = ContextGraphService(sync_service=sync_service)
+        governance_service = GovernanceService(metadata_factory=metadata_factory)
 
         app.state.secrets_cipher = cipher
         app.state.connection_manager = connection_manager
@@ -67,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.metadata_provider_factory = metadata_factory
         app.state.context_graph_sync_service = sync_service
         app.state.context_graph_service = context_graph_service
+        app.state.governance_service = governance_service
 
         logger.info(
             "backend_started",
@@ -109,6 +112,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(metadata.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(mcp.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(context.router, prefix=app_settings.API_V1_PREFIX)
+    application.include_router(governance.router, prefix=app_settings.API_V1_PREFIX)
 
     return application
 

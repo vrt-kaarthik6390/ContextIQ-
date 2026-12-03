@@ -55,6 +55,7 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 - `make migrate` — Run `alembic upgrade head` inside `backend`
 - `make seed-demo` — Seed `raw`, `core`, and `analytics` in both demo DBs with `contextiq_ro`
 - `make register-demo` — Register both demo DBs through `POST /api/v1/data-sources`
+- `make seed-semantics` — Seed demo business metrics, glossary terms, policies, and deliberate conflict cases
 - `make test` — Run unit & non-integration `pytest` suite (`-m "not integration"`)
 - `make test-integration` — Run live integration suite (`-m integration`)
 - `make lint` — Run backend `ruff` and frontend `eslint`
@@ -95,6 +96,7 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 - [MCP Integration Architecture](docs/architecture/mcp.md)
 - [MCP SDK & Server Research Notes](docs/architecture/mcp-research.md)
 - [Canonical Enterprise Context Graph (CECG)](docs/architecture/context-graph.md)
+- [Business Semantics & Governance](docs/architecture/governance.md)
 - [Local Development Setup](docs/setup/local-dev.md)
 
 ## Troubleshooting (WSL2 / Docker)
