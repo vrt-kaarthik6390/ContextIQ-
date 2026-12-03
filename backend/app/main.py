@@ -2,12 +2,29 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 
-from app.api import context, data_sources, documents, governance, health, mcp, metadata, retrieve
+from app.agents.runtime import AgentRuntime
+from app.agents.service import ChatAgentService
+from app.api import (
+    chat,
+    context,
+    data_sources,
+    documents,
+    governance,
+    health,
+    mcp,
+    metadata,
+    retrieve,
+)
 from app.context_graph.ingestion.sync import GraphSyncService
 from app.context_graph.service import ContextGraphService
 from app.core.config import Settings, get_settings
@@ -70,6 +87,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         use_fake_clients = app_settings.APP_ENV == "test"
         llm_client = create_llm_client(app_settings, force_fake=use_fake_clients)
         embedding_client = create_embedding_client(app_settings, force_fake=use_fake_clients)
+        if not use_fake_clients and app_settings.EMBEDDING_PROVIDER == "local":
+            try:
+                await embedding_client.embed(["warmup"])
+            except Exception as exc:
+                logger.warning("embedding_warmup_failed", reason=str(exc))
         vector_store = ChromaVectorStore(
             host=app_settings.CHROMA_HOST,
             port=app_settings.CHROMA_PORT,
@@ -92,6 +114,44 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             vector_store=vector_store,
         )
 
+        # Initialize Postgres checkpointer for LangGraph with clean fallback if unavailable
+        pg_pool: AsyncConnectionPool[Any] | None = None
+        checkpointer: Any = MemorySaver()
+        try:
+            pg_dsn = app_settings.DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://")
+            pg_pool = AsyncConnectionPool(
+                conninfo=pg_dsn,
+                min_size=1,
+                max_size=5,
+                open=False,
+                kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+            )
+            await pg_pool.open(wait=True, timeout=3.0)
+            saver = AsyncPostgresSaver(pg_pool)
+            await saver.setup()
+            checkpointer = saver
+        except Exception as exc:
+            logger.warning("langgraph_postgres_checkpointer_fallback", reason=str(exc))
+            if pg_pool is not None:
+                await pg_pool.close()
+                pg_pool = None
+
+        agent_runtime = AgentRuntime(
+            session_factory=app.state.db_session_factory,
+            llm_client=llm_client,
+            embedding_client=embedding_client,
+            vector_store=vector_store,
+            hybrid_retriever=hybrid_retriever,
+            connection_manager=connection_manager,
+            metadata_factory=metadata_factory,
+            scan_cache=scan_cache,
+            settings=app_settings,
+        )
+        chat_agent_service = ChatAgentService(
+            runtime=agent_runtime,
+            checkpointer=checkpointer,
+        )
+
         app.state.secrets_cipher = cipher
         app.state.connection_manager = connection_manager
         app.state.mcp_client_manager = mcp_client_manager
@@ -106,6 +166,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.document_ingestion_service = document_ingestion_service
         app.state.hybrid_retriever = hybrid_retriever
         app.state.baseline_retriever = baseline_retriever
+        app.state.agent_runtime = agent_runtime
+        app.state.chat_agent_service = chat_agent_service
+        app.state.langgraph_checkpointer = checkpointer
 
         logger.info(
             "backend_started",
@@ -115,10 +178,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             dialects=registry.supported_dialects(),
             llm_provider=llm_client.provider_name,
             embedding_provider=embedding_client.provider_name,
+            checkpointer=type(checkpointer).__name__,
         )
         try:
             yield
         finally:
+            if pg_pool is not None:
+                await pg_pool.close()
             await llm_client.close()
             await embedding_client.close()
             await mcp_client_manager.close_all()
@@ -155,6 +221,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(governance.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(documents.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(retrieve.router, prefix=app_settings.API_V1_PREFIX)
+    application.include_router(chat.router, prefix=app_settings.API_V1_PREFIX)
 
     return application
 

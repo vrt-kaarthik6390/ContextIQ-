@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from typing import Any
+from typing import Any, Literal, get_args, get_origin
 
 from app.llm.base import (
     EmbeddingClient,
@@ -85,6 +85,8 @@ class FakeLLMClient(LLMClient):
                 sample_data[fname] = []
             elif ann is dict or getattr(ann, "__origin__", None) is dict:
                 sample_data[fname] = {}
+            elif get_origin(ann) is Literal and get_args(ann):
+                sample_data[fname] = get_args(ann)[0]
             else:
                 sample_data[fname] = f"fake_{fname}"
 

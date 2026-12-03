@@ -1,0 +1,232 @@
+"""Persistent chat session orchestration over LangGraph + PostgreSQL tables."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agents.graph import build_agent_graph, invoke_agent, stream_agent
+from app.agents.models import ChatMessage, ChatSession
+from app.agents.runtime import AgentRuntime
+from app.agents.state import (
+    AgentResponse,
+    ChatMessageRecord,
+    ChatRequest,
+    ChatResponse,
+    ChatSessionDetail,
+    ChatSessionSummary,
+    TraceStep,
+)
+
+
+class ChatSessionNotFoundError(Exception):
+    """Raised when a requested chat_session UUID does not exist."""
+
+
+def _extract_agent_response(final_state: dict[str, Any]) -> AgentResponse:
+    """Extract validated AgentResponse, synthesizing a safe error response if absent."""
+    raw_resp = final_state.get("response")
+    if isinstance(raw_resp, dict) and "answer" in raw_resp and "status" in raw_resp:
+        return AgentResponse.model_validate(raw_resp)
+    errs = [str(e) for e in (final_state.get("errors") or [])]
+    msg = "; ".join(errs) if errs else "Agent finished without producing a response."
+    return AgentResponse(
+        answer=f"Unable to complete request safely: {msg}",
+        status="error",
+        confidence=None,
+        warnings=errs,
+    )
+
+
+class ChatAgentService:
+    """Runs LangGraph turns and persists user + assistant structured messages."""
+
+    def __init__(self, runtime: AgentRuntime, *, checkpointer: Any | None = None) -> None:
+        self.runtime = runtime
+        self.checkpointer = checkpointer
+        self.graph = build_agent_graph(runtime, checkpointer=checkpointer)
+
+    async def _ensure_session(
+        self,
+        session: AsyncSession,
+        payload: ChatRequest,
+    ) -> ChatSession:
+        if payload.session_id is not None:
+            existing = await session.get(ChatSession, payload.session_id)
+            if existing is None:
+                raise ChatSessionNotFoundError(f"Chat session '{payload.session_id}' not found")
+            return existing
+
+        title = payload.question.strip()[:80] or "New Chat"
+        chat_sess = ChatSession(title=title, user_context=dict(payload.user_context))
+        session.add(chat_sess)
+        await session.flush()
+        return chat_sess
+
+    async def ask(self, session: AsyncSession, payload: ChatRequest) -> ChatResponse:
+        """Execute a complete non-streaming chat turn and persist both messages."""
+        chat_sess = await self._ensure_session(session, payload)
+        user_msg = ChatMessage(
+            session_id=chat_sess.id,
+            role="user",
+            content=payload.question,
+            structured_response=None,
+            trace=[],
+        )
+        session.add(user_msg)
+        await session.flush()
+
+        final_state = await invoke_agent(
+            self.graph,
+            self.runtime,
+            question=payload.question,
+            session_id=str(chat_sess.id),
+            user_context=payload.user_context,
+        )
+        agent_resp = _extract_agent_response(final_state)
+        trace_list = [TraceStep.model_validate(t) for t in (final_state.get("trace") or [])]
+
+        asst_msg = ChatMessage(
+            session_id=chat_sess.id,
+            role="assistant",
+            content=agent_resp.answer,
+            structured_response=agent_resp.model_dump(mode="json"),
+            trace=[t.model_dump(mode="json") for t in trace_list],
+        )
+        session.add(asst_msg)
+        await session.commit()
+        await session.refresh(asst_msg)
+
+        return ChatResponse(
+            **agent_resp.model_dump(),
+            session_id=chat_sess.id,
+            message_id=asst_msg.id,
+            intent=final_state.get("intent", "metric_definition"),
+            decision=final_state.get("decision", "answer"),
+            trace=trace_list,
+        )
+
+    async def stream(
+        self,
+        session: AsyncSession,
+        payload: ChatRequest,
+    ) -> AsyncIterator[str]:
+        """Yield SSE frames (`node_complete`, `final`) while running LangGraph astream."""
+        chat_sess = await self._ensure_session(session, payload)
+        user_msg = ChatMessage(
+            session_id=chat_sess.id,
+            role="user",
+            content=payload.question,
+            structured_response=None,
+            trace=[],
+        )
+        session.add(user_msg)
+        await session.commit()
+
+        final_state: dict[str, Any] = {}
+        try:
+            async for event_name, event_payload in stream_agent(
+                self.graph,
+                self.runtime,
+                question=payload.question,
+                session_id=str(chat_sess.id),
+                user_context=payload.user_context,
+            ):
+                if event_name == "state_complete":
+                    final_state = event_payload
+                else:
+                    yield f"event: {event_name}\ndata: {json.dumps(event_payload)}\n\n"
+        except Exception as exc:
+            err_resp = AgentResponse(
+                answer=f"Agent stream degraded safely after error: {exc}",
+                status="error",
+                confidence=None,
+                warnings=[str(exc)],
+            )
+            final_state = {
+                "intent": "out_of_scope",
+                "decision": "abstain",
+                "response": err_resp.model_dump(mode="json"),
+                "trace": [],
+            }
+
+        agent_resp = _extract_agent_response(final_state)
+        trace_list = [TraceStep.model_validate(t) for t in (final_state.get("trace") or [])]
+
+        asst_msg = ChatMessage(
+            session_id=chat_sess.id,
+            role="assistant",
+            content=agent_resp.answer,
+            structured_response=agent_resp.model_dump(mode="json"),
+            trace=[t.model_dump(mode="json") for t in trace_list],
+        )
+        session.add(asst_msg)
+        await session.commit()
+        await session.refresh(asst_msg)
+
+        chat_resp = ChatResponse(
+            **agent_resp.model_dump(),
+            session_id=chat_sess.id,
+            message_id=asst_msg.id,
+            intent=final_state.get("intent", "metric_definition"),
+            decision=final_state.get("decision", "answer"),
+            trace=trace_list,
+        )
+        yield f"event: final\ndata: {chat_resp.model_dump_json()}\n\n"
+
+    async def list_sessions(
+        self, session: AsyncSession, *, limit: int = 50
+    ) -> list[ChatSessionSummary]:
+        """List recent persisted chat sessions."""
+        rows = (
+            await session.scalars(
+                select(ChatSession).order_by(desc(ChatSession.updated_at)).limit(limit)
+            )
+        ).all()
+        return [
+            ChatSessionSummary(
+                id=r.id,
+                title=r.title,
+                created_at=r.created_at,
+                updated_at=r.updated_at,
+            )
+            for r in rows
+        ]
+
+    async def get_session_detail(
+        self, session: AsyncSession, session_id: UUID
+    ) -> ChatSessionDetail:
+        """Retrieve session metadata and chronological messages."""
+        row = await session.get(ChatSession, session_id)
+        if row is None:
+            raise ChatSessionNotFoundError(f"Chat session '{session_id}' not found")
+        msgs = (
+            await session.scalars(
+                select(ChatMessage)
+                .where(ChatMessage.session_id == session_id)
+                .order_by(ChatMessage.created_at)
+            )
+        ).all()
+        return ChatSessionDetail(
+            id=row.id,
+            title=row.title,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+            messages=[
+                ChatMessageRecord(
+                    id=m.id,
+                    session_id=m.session_id,
+                    role=m.role,  # type: ignore[arg-type]
+                    content=m.content,
+                    structured_response=m.structured_response,
+                    trace=m.trace,
+                    created_at=m.created_at,
+                )
+                for m in msgs
+            ],
+        )

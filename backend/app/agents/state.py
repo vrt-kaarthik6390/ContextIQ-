@@ -1,0 +1,144 @@
+"""LangGraph AgentState, intent enums, and Phase 7 structured response contracts."""
+
+from __future__ import annotations
+
+from typing import Any, Literal, TypedDict
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+IntentType = Literal[
+    "metric_definition",
+    "dataset_info",
+    "lineage",
+    "documentation",
+    "analytics_query",
+    "out_of_scope",
+]
+ResponseStatus = Literal["verified", "partial", "conflicting", "abstained", "error"]
+DecisionType = Literal["answer", "needs_sql", "abstain", "clarify"]
+
+
+class RetrievalPlan(BaseModel):
+    """Deterministic source routing plan decided from classified intent."""
+
+    use_graph: bool = True
+    use_documents: bool = True
+    use_live_schema: bool = False
+    use_metadata_provider: bool = False
+    reason: str = ""
+
+
+class MetricSummary(BaseModel):
+    """Primary resolved metric metadata returned inside AgentResponse."""
+
+    name: str
+    definition: str
+    approval_status: str | None = None
+
+
+class SourceCitation(BaseModel):
+    """Attributed source evidence item backing claims in the agent answer."""
+
+    source_id: str
+    source_type: str
+    title: str
+    section_path: str | None = None
+    provider: str
+    authority_level: Literal["authoritative", "provisional", "unreliable"]
+    snippet: str | None = None
+
+
+class TraceStep(BaseModel):
+    """Execution telemetry entry recorded per visited LangGraph node."""
+
+    node: str
+    status: Literal["ok", "skipped", "error", "stub"] = "ok"
+    elapsed_ms: float = 0.0
+    tool_calls: list[str] = Field(default_factory=list)
+    detail: str | None = None
+
+
+class AgentResponse(BaseModel):
+    """Canonical structured Phase 7 answer contract (confidence filled in Phase 9)."""
+
+    answer: str
+    status: ResponseStatus
+    confidence: float | None = None
+    metric: MetricSummary | None = None
+    sources: list[SourceCitation] = Field(default_factory=list)
+    owner: str | None = None
+    lineage: list[str] = Field(default_factory=list)
+    sql: str | None = None
+    query_result: dict[str, Any] | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ChatRequest(BaseModel):
+    """Payload for POST /api/v1/chat and POST /api/v1/chat/stream."""
+
+    question: str = Field(..., min_length=1, max_length=4000)
+    session_id: UUID | None = None
+    user_context: dict[str, Any] = Field(default_factory=dict)
+
+
+class ChatResponse(AgentResponse):
+    """Full HTTP response combining AgentResponse fields with session & execution trace."""
+
+    session_id: UUID
+    message_id: UUID
+    intent: IntentType
+    decision: DecisionType
+    trace: list[TraceStep] = Field(default_factory=list)
+
+
+class ChatSessionSummary(BaseModel):
+    """Summary item for GET /api/v1/chat/sessions."""
+
+    id: UUID
+    title: str
+    created_at: Any
+    updated_at: Any
+
+
+class ChatMessageRecord(BaseModel):
+    """Persisted message row returned by GET /api/v1/chat/sessions/{id}."""
+
+    id: UUID
+    session_id: UUID
+    role: Literal["user", "assistant"]
+    content: str
+    structured_response: dict[str, Any] | None = None
+    trace: list[dict[str, Any]] = Field(default_factory=list)
+    created_at: Any
+
+
+class ChatSessionDetail(ChatSessionSummary):
+    """Session header with ordered chat messages."""
+
+    messages: list[ChatMessageRecord] = Field(default_factory=list)
+
+
+class AgentState(TypedDict, total=False):
+    """Mutable state dictionary carried across ContextIQ LangGraph nodes."""
+
+    question: str
+    session_id: str
+    user_context: dict[str, Any]
+    intent: IntentType
+    intent_confidence: float
+    clarification_question: str | None
+    retrieval_plan: dict[str, Any]
+    metadata_evidence: list[dict[str, Any]]
+    schema_context: list[dict[str, Any]]
+    document_evidence: list[dict[str, Any]]
+    canonical_context: dict[str, Any]
+    conflicts: list[dict[str, Any]]
+    evidence_assessment: dict[str, Any]
+    decision: DecisionType
+    sql: str | None
+    query_result: dict[str, Any] | None
+    response: dict[str, Any]
+    trace: list[dict[str, Any]]
+    errors: list[str]
+    step_count: int
