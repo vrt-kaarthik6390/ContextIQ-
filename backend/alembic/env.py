@@ -8,6 +8,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
+from app.context_graph import models as _context_graph_models  # noqa: F401
 from app.core.config import get_settings
 from app.database.connection import models as _connection_models  # noqa: F401
 from app.db.base import Base

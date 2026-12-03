@@ -7,7 +7,9 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import data_sources, health, mcp, metadata
+from app.api import context, data_sources, health, mcp, metadata
+from app.context_graph.ingestion.sync import GraphSyncService
+from app.context_graph.service import ContextGraphService
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.core.middleware import RequestIDMiddleware
@@ -43,17 +45,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         mcp_client_manager = McpClientManager()
         scan_cache: dict = {}
 
-        app.state.secrets_cipher = cipher
-        app.state.connection_manager = connection_manager
-        app.state.mcp_client_manager = mcp_client_manager
-        app.state.scan_cache = scan_cache
-        app.state.metadata_provider_factory = MetadataProviderFactory(
+        metadata_factory = MetadataProviderFactory(
             cipher=cipher,
             session_factory=app.state.db_session_factory,
             connection_manager=connection_manager,
             scan_cache=scan_cache,
             mcp_client_manager=mcp_client_manager,
         )
+        sync_service = GraphSyncService(
+            session_factory=app.state.db_session_factory,
+            connection_manager=connection_manager,
+            metadata_factory=metadata_factory,
+            scan_cache=scan_cache,
+        )
+        context_graph_service = ContextGraphService(sync_service=sync_service)
+
+        app.state.secrets_cipher = cipher
+        app.state.connection_manager = connection_manager
+        app.state.mcp_client_manager = mcp_client_manager
+        app.state.scan_cache = scan_cache
+        app.state.metadata_provider_factory = metadata_factory
+        app.state.context_graph_sync_service = sync_service
+        app.state.context_graph_service = context_graph_service
 
         logger.info(
             "backend_started",
@@ -95,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(data_sources.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(metadata.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(mcp.router, prefix=app_settings.API_V1_PREFIX)
+    application.include_router(context.router, prefix=app_settings.API_V1_PREFIX)
 
     return application
 

@@ -94,6 +94,7 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 - [Metadata Adapter Framework](docs/architecture/metadata-adapters.md)
 - [MCP Integration Architecture](docs/architecture/mcp.md)
 - [MCP SDK & Server Research Notes](docs/architecture/mcp-research.md)
+- [Canonical Enterprise Context Graph (CECG)](docs/architecture/context-graph.md)
 - [Local Development Setup](docs/setup/local-dev.md)
 
 ## Troubleshooting (WSL2 / Docker)
