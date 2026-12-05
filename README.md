@@ -31,7 +31,7 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
    make om-up
    make om-seed
    ```
-5. Open the status page at `http://localhost:3000` and inspect API docs at `http://localhost:8000/docs`.
+5. Open the web UI at `http://localhost:3000` (sign in at `http://localhost:3000/login`) and inspect API docs at `http://localhost:8000/docs`.
 
 ## Service Ports
 
@@ -60,6 +60,9 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 - `make seed-docs` — Ingest `docs-demo/` documents into PostgreSQL, ChromaDB, and CECG
 - `make test` — Run unit & non-integration `pytest` suite (`-m "not integration"`)
 - `make test-integration` — Run live integration suite (`-m integration`)
+- `make gen-api` — Export FastAPI `openapi.json` and regenerate typed TypeScript client (`schema.d.ts`)
+- `make test-frontend` — Run frontend `tsc --noEmit` and Vitest unit/component tests
+- `make test-e2e` — Run Playwright E2E smoke suite against `backend` with `E2E_FAKE_LLM=true`
 - `make lint` — Run backend `ruff` and frontend `eslint`
 - `make psql` — Open an interactive `psql` shell in `contextiq-db`
 - `make clean` — Stop core containers and remove volumes
@@ -106,6 +109,7 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 - [Intelligent SQL Engine](docs/architecture/sql-engine.md)
 - [Deterministic Confidence & Provenance](docs/architecture/confidence.md)
 - [Security Architecture, RBAC & PII Governance](docs/architecture/security.md)
+- [User Guide & Frontend Walkthrough](docs/setup/user-guide.md)
 
 ## Troubleshooting (WSL2 / Docker)
 

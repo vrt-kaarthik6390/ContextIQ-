@@ -99,10 +99,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         context_graph_service = ContextGraphService(sync_service=sync_service)
         governance_service = GovernanceService(metadata_factory=metadata_factory)
 
-        use_fake_clients = app_settings.APP_ENV == "test"
-        llm_client = create_llm_client(app_settings, force_fake=use_fake_clients)
-        embedding_client = create_embedding_client(app_settings, force_fake=use_fake_clients)
-        if not use_fake_clients and app_settings.EMBEDDING_PROVIDER == "local":
+        use_fake_llm = app_settings.APP_ENV == "test" or app_settings.E2E_FAKE_LLM
+        use_fake_embeddings = app_settings.APP_ENV == "test"
+        llm_client = create_llm_client(app_settings, force_fake=use_fake_llm)
+        embedding_client = create_embedding_client(app_settings, force_fake=use_fake_embeddings)
+        if not use_fake_embeddings and app_settings.EMBEDDING_PROVIDER == "local":
             try:
                 await embedding_client.embed_texts(["warmup"])
             except Exception as exc:

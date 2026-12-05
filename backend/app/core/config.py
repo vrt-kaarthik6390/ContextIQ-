@@ -67,6 +67,7 @@ class Settings(BaseSettings):
 
     # LLM & Embeddings (Phase 6)
     LLM_PROVIDER: Literal["gemini", "openai_compatible", "fake"] = "gemini"
+    E2E_FAKE_LLM: bool = False
     LLM_MODEL: str = "gemini-3.8-flash"
     LLM_BASE_URL: str = ""
     GEMINI_API_KEY: str = ""

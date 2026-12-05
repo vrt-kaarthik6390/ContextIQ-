@@ -111,6 +111,7 @@ services:
       CHROMA_HOST: chromadb
       CHROMA_PORT: "8000"
       OPENMETADATA_URL: http://openmetadata-server:8585/api
+      E2E_FAKE_LLM: ${E2E_FAKE_LLM:-false}
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     volumes:
@@ -129,8 +130,8 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
       interval: 10s
       timeout: 5s
-      retries: 5
-      start_period: 10s
+      retries: 8
+      start_period: 45s
 
   frontend:
     build:
@@ -144,6 +145,7 @@ services:
       - .env
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      BACKEND_INTERNAL_URL: http://backend:8000
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     volumes:

@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 OM_COMPOSE := docker compose -f docker-compose.openmetadata.yml
 
-.PHONY: up down logs restart test test-integration lint migrate seed-demo register-demo seed-semantics seed-docs psql clean om-up om-down om-logs om-seed
+.PHONY: up down logs restart test test-integration test-frontend test-e2e lint gen-api migrate seed-demo register-demo seed-semantics seed-docs psql clean om-up om-down om-logs om-seed
 
 up:
 	$(COMPOSE) up -d --build
@@ -21,6 +21,16 @@ test:
 
 test-integration:
 	$(COMPOSE) exec -T backend uv run pytest -v -m "integration"
+
+test-frontend:
+	$(COMPOSE) exec -T frontend sh -c "npx tsc --noEmit && npm test"
+
+test-e2e:
+	E2E_FAKE_LLM=true $(COMPOSE) up -d --wait backend
+	$(COMPOSE) exec -T frontend npx playwright test; \
+	status=$$?; \
+	$(COMPOSE) up -d --wait backend; \
+	exit $$status
 
 lint:
 	$(COMPOSE) exec -T backend uv run ruff check .
@@ -59,3 +69,7 @@ om-logs:
 
 om-seed:
 	infrastructure/openmetadata/.venv/bin/python infrastructure/scripts/setup_openmetadata_demo.py
+
+gen-api:
+	$(COMPOSE) exec -T backend uv run python -c "import json; from app.core.config import Settings; from app.main import create_app; print(json.dumps(create_app(Settings(_env_file=None, APP_ENV='test')).openapi()))" > frontend/openapi.json
+	$(COMPOSE) exec -T frontend npm run gen:api

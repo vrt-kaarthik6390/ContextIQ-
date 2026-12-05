@@ -1,251 +1,168 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ArrowRight, Compass, Database, MessageSquareText, Scale } from "lucide-react";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { Badge, ErrorBanner, LoadingState } from "@/components/ui/StateViews";
+import { getSystemHealth } from "@/services/health";
+import type { DatabaseHealthResponse, HealthResponse } from "@/services/types";
 
-interface BackendHealth {
-  status: "ok";
-  service: string;
-  version: string;
-  environment: string;
-}
+export default function HomeStatusPage() {
+  const { user } = useAuth();
+  const [loading, setLoading] = useState(true);
+  const [backend, setBackend] = useState<HealthResponse | null>(null);
+  const [database, setDatabase] = useState<DatabaseHealthResponse | null>(null);
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-interface DatabaseHealth {
-  status: "ok" | "error";
-  database: "connected" | "unreachable";
-  latency_ms: number;
-  detail?: string | null;
-}
-
-interface HealthSnapshot {
-  backendOk: boolean;
-  backend: BackendHealth | null;
-  backendError: string | null;
-  database: DatabaseHealth | null;
-  databaseError: string | null;
-  checkedAt: string | null;
-  requestId: string | null;
-}
-
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
-).replace(/\/+$/, "");
-
-async function fetchHealthSnapshot(): Promise<HealthSnapshot> {
-  let backendOk = false;
-  let backend: BackendHealth | null = null;
-  let backendError: string | null = null;
-  let database: DatabaseHealth | null = null;
-  let databaseError: string | null = null;
-  let requestId: string | null = null;
-
-  try {
-    const healthRes = await fetch(`${API_BASE_URL}/health`, {
-      cache: "no-store",
-    });
-    requestId = healthRes.headers.get("x-request-id");
-    if (!healthRes.ok) {
-      backendError = `Backend responded with HTTP ${healthRes.status}`;
-    } else {
-      backend = (await healthRes.json()) as BackendHealth;
-      backendOk = backend.status === "ok";
-    }
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Network request failed";
-    backendError = `Unable to reach backend at ${API_BASE_URL} (${message})`;
-  }
-
-  if (backendOk) {
-    try {
-      const dbRes = await fetch(`${API_BASE_URL}/health/db`, {
-        cache: "no-store",
-      });
-      requestId = dbRes.headers.get("x-request-id") ?? requestId;
-      const dbPayload = (await dbRes.json()) as DatabaseHealth;
-      database = dbPayload;
-      if (!dbRes.ok || dbPayload.status !== "ok") {
-        databaseError =
-          dbPayload.detail ?? `Database check failed (HTTP ${dbRes.status})`;
-      }
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Request failed";
-      databaseError = `Database health check failed (${message})`;
-    }
-  } else {
-    databaseError = "Skipped because backend is unreachable";
-  }
-
-  return {
-    backendOk,
-    backend,
-    backendError,
-    database,
-    databaseError,
-    checkedAt: new Date().toLocaleTimeString(),
-    requestId,
+  const loadHealth = async () => {
+    setLoading(true);
+    const snap = await getSystemHealth();
+    setBackend(snap.backend);
+    setDatabase(snap.database);
+    setRequestId(snap.requestId);
+    setError(snap.error);
+    setLoading(false);
   };
-}
-
-export default function HomePage() {
-  const [snapshot, setSnapshot] = useState<HealthSnapshot>({
-    backendOk: false,
-    backend: null,
-    backendError: null,
-    database: null,
-    databaseError: null,
-    checkedAt: null,
-    requestId: null,
-  });
-  const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
     let active = true;
-    void fetchHealthSnapshot().then((next) => {
-      if (active) {
-        setSnapshot(next);
-        setLoading(false);
-      }
+    void getSystemHealth().then((snap) => {
+      if (!active) return;
+      setBackend(snap.backend);
+      setDatabase(snap.database);
+      setRequestId(snap.requestId);
+      setError(snap.error);
+      setLoading(false);
     });
     return () => {
       active = false;
     };
   }, []);
 
-  async function handleRefresh(): Promise<void> {
-    setLoading(true);
-    const next = await fetchHealthSnapshot();
-    setSnapshot(next);
-    setLoading(false);
-  }
-
-  const hasSystemError = Boolean(snapshot.backendError || snapshot.databaseError);
-
   return (
-    <main className="flex-1 flex items-center justify-center px-6 py-12">
-      <div className="w-full max-w-2xl space-y-6">
-        <header className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-sky-400">
-              Phase 0 · Foundation Status
-            </p>
-            <h1 className="text-3xl font-bold tracking-tight text-white">
-              ContextIQ
-            </h1>
-            <p className="text-sm text-slate-400">
-              Universal Context-Aware Enterprise Intelligence Platform
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void handleRefresh()}
-            disabled={loading}
-            className="inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-100 transition hover:border-sky-500 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {loading ? "Checking..." : "Refresh Status"}
-          </button>
-        </header>
+    <div className="mx-auto max-w-5xl space-y-6 p-6 md:p-10">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">ContextIQ Platform</h1>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            Evidence-grounded enterprise intelligence across databases, catalogs, and MCP.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {user ? (
+            <Link
+              href="/chat"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-sky-500"
+            >
+              Open Chat <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          ) : (
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-sky-500"
+            >
+              Sign In <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          )}
+        </div>
+      </header>
 
-        {!loading && hasSystemError && (
-          <div
-            role="alert"
-            className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200"
-          >
-            <p className="font-semibold text-rose-100">System Health Error</p>
-            <p className="mt-1">
-              {snapshot.backendError ?? snapshot.databaseError}
-            </p>
-          </div>
-        )}
-
+      {error ? <ErrorBanner message={error} onRetry={() => void loadHealth()} /> : null}
+      {loading ? (
+        <LoadingState label="Checking backend and PostgreSQL health..." />
+      ) : (
         <section className="grid gap-4 sm:grid-cols-2">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-medium text-slate-300">
-                Backend API
-              </h2>
-              <span
-                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                  loading
-                    ? "bg-slate-800 text-slate-300"
-                    : snapshot.backendOk
-                      ? "bg-emerald-500/15 text-emerald-300"
-                      : "bg-rose-500/15 text-rose-300"
-                }`}
-              >
-                {loading
-                  ? "Checking"
-                  : snapshot.backendOk
-                    ? "Healthy"
-                    : "Down"}
-              </span>
+              <h2 className="text-sm font-medium text-[var(--text-secondary)]">Backend API</h2>
+              <Badge tone={backend?.status === "ok" ? "success" : "danger"}>
+                {backend?.status === "ok" ? "Healthy" : "Unavailable"}
+              </Badge>
             </div>
             <dl className="mt-4 space-y-2 text-sm">
               <div className="flex justify-between">
-                <dt className="text-slate-400">Endpoint</dt>
-                <dd className="font-mono text-xs text-slate-200">
-                  {API_BASE_URL}
-                </dd>
+                <dt className="text-[var(--text-muted)]">Service</dt>
+                <dd className="font-mono text-xs">{backend?.service ?? "—"}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-400">Environment</dt>
-                <dd className="text-slate-200">
-                  {snapshot.backend?.environment ?? "—"}
-                </dd>
+                <dt className="text-[var(--text-muted)]">Environment</dt>
+                <dd>{backend?.environment ?? "—"}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-400">Version</dt>
-                <dd className="font-mono text-xs text-slate-200">
-                  {snapshot.backend?.version ?? "—"}
-                </dd>
+                <dt className="text-[var(--text-muted)]">Version</dt>
+                <dd className="font-mono text-xs">{backend?.version ?? "—"}</dd>
               </div>
             </dl>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-medium text-slate-300">
-                PostgreSQL Database
-              </h2>
-              <span
-                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                  loading
-                    ? "bg-slate-800 text-slate-300"
-                    : snapshot.database?.status === "ok"
-                      ? "bg-emerald-500/15 text-emerald-300"
-                      : "bg-rose-500/15 text-rose-300"
-                }`}
-              >
-                {loading
-                  ? "Checking"
-                  : snapshot.database?.database === "connected"
-                    ? "Connected"
-                    : snapshot.database?.database === "unreachable"
-                      ? "Unreachable"
-                      : "Unavailable"}
-              </span>
+              <h2 className="text-sm font-medium text-[var(--text-secondary)]">PostgreSQL CECG</h2>
+              <Badge tone={database?.status === "ok" ? "success" : "danger"}>
+                {database?.database === "connected" ? "Connected" : "Unreachable"}
+              </Badge>
             </div>
             <dl className="mt-4 space-y-2 text-sm">
               <div className="flex justify-between">
-                <dt className="text-slate-400">Latency</dt>
-                <dd className="font-mono text-xs text-slate-200">
-                  {snapshot.database
-                    ? `${snapshot.database.latency_ms.toFixed(2)} ms`
-                    : "—"}
+                <dt className="text-[var(--text-muted)]">Latency</dt>
+                <dd className="font-mono text-xs">
+                  {database ? `${database.latency_ms.toFixed(2)} ms` : "—"}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-400">Last Check</dt>
-                <dd className="text-slate-200">{snapshot.checkedAt ?? "—"}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-400">Request ID</dt>
-                <dd className="max-w-[160px] truncate font-mono text-xs text-slate-200">
-                  {snapshot.requestId ?? "—"}
-                </dd>
+                <dt className="text-[var(--text-muted)]">Request ID</dt>
+                <dd className="max-w-[180px] truncate font-mono text-xs">{requestId ?? "—"}</dd>
               </div>
             </dl>
           </div>
         </section>
-      </div>
-    </main>
+      )}
+
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          {
+            href: "/chat",
+            title: "Intelligence Chat",
+            desc: "SSE streaming Q&A with confidence meters, SQL viewer, and citations.",
+            icon: MessageSquareText,
+          },
+          {
+            href: "/explore",
+            title: "Catalog Explorer",
+            desc: "Search CECG datasets, metrics, columns, freshness, and React Flow lineage.",
+            icon: Compass,
+          },
+          {
+            href: "/connections",
+            title: "Connections",
+            desc: "Manage databases, metadata catalogs, MCP servers, and sync runs.",
+            icon: Database,
+          },
+          {
+            href: "/governance",
+            title: "Governance",
+            desc: "Metrics, glossary definitions, approval workflow, and conflict resolution.",
+            icon: Scale,
+          },
+        ].map((card) => {
+          const Icon = card.icon;
+          return (
+            <Link
+              key={card.href}
+              href={card.href}
+              className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 transition hover:border-[var(--accent)]"
+            >
+              <Icon className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
+              <h3 className="mt-3 text-sm font-semibold group-hover:text-[var(--accent)]">
+                {card.title}
+              </h3>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">{card.desc}</p>
+            </Link>
+          );
+        })}
+      </section>
+    </div>
   );
 }
