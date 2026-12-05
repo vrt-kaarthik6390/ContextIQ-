@@ -36,9 +36,13 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "detect-secrets==1.5.0",
     "httpx==0.29.0",
+    "hypothesis==6.170.28",
+    "pip-audit==2.10.1",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
+    "pytest-cov==7.1.0",
     "ruff==0.17.6",
 ]
 
@@ -62,7 +66,10 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 markers = [
+    "unit: fast offline unit tests requiring no external containers",
     "db: tests requiring a live PostgreSQL instance",
+    "security: SQL fuzzing, AuthZ matrix, and prompt-injection security tests",
+    "e2e: end-to-end tests",
     "integration: tests requiring live demo PostgreSQL, MySQL, or ChromaDB containers",
     "requires_openmetadata: tests requiring live OpenMetadata container",
     "live_llm: optional live test against Gemini or OpenAI-compatible endpoint (opt-in)",
@@ -71,3 +78,11 @@ markers = [
 filterwarnings = [
     "ignore:Field name \"schema\" in \"ProviderCapabilities\" shadows an attribute in parent \"BaseModel\":UserWarning",
 ]
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["tests/*", "*/__pycache__/*"]
+
+[tool.coverage.report]
+precision = 1
+show_missing = true

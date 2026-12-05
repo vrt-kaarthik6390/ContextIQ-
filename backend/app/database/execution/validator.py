@@ -361,9 +361,9 @@ def validate_sql(
 
         if schema_part:
             fqn = f"{schema_part}.{table_part}"
-            if fqn in denied_fqns and fqn not in norm_tables:
+            if fqn in denied_fqns:
                 errors.append(
-                    f"Access denied: your role does not have permission to access table '{fqn}'."
+                    f"Access denied: current role cannot access table '{fqn}'."
                 )
                 continue
             if fqn not in norm_tables:
@@ -379,6 +379,11 @@ def validate_sql(
             candidates = by_short_name.get(table_part, [])
             if len(candidates) == 1:
                 fqn = candidates[0]
+                if fqn in denied_fqns:
+                    errors.append(
+                        f"Access denied: current role cannot access table '{fqn}'."
+                    )
+                    continue
                 matched_schema = fqn.split(".", 1)[0]
                 tbl.set("db", exp.to_identifier(matched_schema))
                 table_resolution[id(tbl)] = fqn

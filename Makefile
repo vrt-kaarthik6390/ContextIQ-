@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 OM_COMPOSE := docker compose -f docker-compose.openmetadata.yml
 
-.PHONY: up down logs restart test test-integration test-frontend test-e2e lint gen-api migrate seed-demo register-demo seed-semantics seed-docs psql clean om-up om-down om-logs om-seed
+.PHONY: up down logs restart test test-integration test-all test-live test-frontend test-e2e coverage demo lint gen-api migrate seed-demo register-demo seed-semantics seed-docs psql clean om-up om-down om-logs om-seed
 
 up:
 	$(COMPOSE) up -d --build
@@ -31,6 +31,30 @@ test-e2e:
 	status=$$?; \
 	$(COMPOSE) up -d --wait backend; \
 	exit $$status
+
+test-all:
+	$(COMPOSE) exec -T backend uv run pytest -v -m "not live_llm and not requires_openmetadata"
+	$(COMPOSE) exec -T frontend sh -c "npx tsc --noEmit && npm test"
+
+test-live:
+	$(COMPOSE) exec -T -e RUN_LIVE_LLM=1 backend uv run pytest -v -m "live_llm"
+
+coverage:
+	$(COMPOSE) exec -T backend uv run pytest -q -m "not integration and not live_llm" --cov=app --cov-report=term-missing
+	$(COMPOSE) exec -T frontend npx vitest run --coverage
+
+demo:
+	$(COMPOSE) up -d --build --wait
+	$(COMPOSE) exec -T backend uv run alembic upgrade head
+	$(COMPOSE) exec -T backend uv run python /infrastructure/scripts/seed_demo.py
+	$(COMPOSE) exec -T backend uv run python /infrastructure/scripts/register_demo.py
+	$(COMPOSE) exec -T backend uv run python /infrastructure/scripts/seed_semantics.py
+	$(COMPOSE) exec -T backend uv run python /infrastructure/scripts/seed_docs.py
+	@set -a && source .env && set +a && echo "ContextIQ Demo Ready:" && \
+		echo "  Web UI:      http://localhost:$${FRONTEND_PORT:-3000}/login" && \
+		echo "  API Docs:    http://localhost:$${BACKEND_PORT:-8000}/docs" && \
+		echo "  Metrics:     http://localhost:$${BACKEND_PORT:-8000}/metrics" && \
+		echo "  Dev Logins:  admin / analyst / viewer (passwords in .env: DEV_*_PASSWORD)"
 
 lint:
 	$(COMPOSE) exec -T backend uv run ruff check .

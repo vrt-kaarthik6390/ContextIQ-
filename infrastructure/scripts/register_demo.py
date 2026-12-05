@@ -53,12 +53,32 @@ def main() -> int:
         "options": {"read_only": True},
     }
 
-    with httpx.Client(base_url=api_url, timeout=15.0) as client:
+    admin_user = os.getenv("DEMO_ADMIN_USER", "admin")
+    admin_password = os.environ.get("DEV_ADMIN_PASSWORD", "")
+    with httpx.Client(base_url=api_url, timeout=60.0) as client:
+        if admin_password:
+            login_resp = client.post(
+                "/api/v1/auth/login",
+                json={"username": admin_user, "password": admin_password},
+            )
+            login_resp.raise_for_status()
+            token = login_resp.json()["access_token"]
+            client.headers["Authorization"] = f"Bearer {token}"
+
         list_resp = client.get("/api/v1/data-sources")
         list_resp.raise_for_status()
         existing_names = {item["name"] for item in list_resp.json()}
         _ensure_source(client, existing_names, pg_payload)
         _ensure_source(client, existing_names, mysql_payload)
+
+        sync_resp = client.post("/api/v1/context/sync", json={})
+        sync_resp.raise_for_status()
+        sync_data = sync_resp.json()
+        if isinstance(sync_data, list):
+            statuses = ", ".join(str(item.get("status", "ok")) for item in sync_data) or "ok"
+            print(f"Synced CECG context graph ({len(sync_data)} runs: {statuses})")
+        else:
+            print(f"Synced CECG context graph: {sync_data.get('status', 'ok')}")
 
     return 0
 

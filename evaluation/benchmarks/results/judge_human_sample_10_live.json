@@ -1,0 +1,92 @@
+[
+  {
+    "id": "g01",
+    "question": "What order statuses are included when computing Revenue Net?",
+    "contextiq_answer": "Revenue Net is computed using orders with the following statuses: paid, shipped, and delivered [source:c5602ace-d2bb-4c2b-a0c8-ec0e6cc62891].\n\nConflicting or competing definitions detected (not silently overridden):\n- Revenue (status=deprecated, authority=unknown):\n- /docs-demo/analytics-team-onboar",
+    "judge_score": 1,
+    "judge_faithful": false,
+    "human_verified_faithful": true,
+    "human_note": "Status list (paid, shipped, delivered) is grounded; Judge penalized the untagged conflict footer."
+  },
+  {
+    "id": "g02",
+    "question": "What is the difference between Gross Revenue and Net Revenue in Finance Reporting?",
+    "contextiq_answer": "In financial reporting, the difference between Gross Revenue and Net Revenue is defined as follows: [UNVERIFIED_CLAIM_FLAGGED] *   **Gross Revenue:** Represents the gross booked order value prior to the application of refunds or promotional discounts [source:0b3e4278-7c93-5c16-8982-a3733f246ddd]. It",
+    "judge_score": 1,
+    "judge_faithful": false,
+    "human_verified_faithful": false,
+    "human_note": "One of six claims flagged unverified (gcr=0.833); agrees with strict non-faithful rating."
+  },
+  {
+    "id": "g03",
+    "question": "How is Average Order Value calculated and which fact table does it use?",
+    "contextiq_answer": "Average Order Value is calculated as the sum of net revenue divided by the count of distinct order IDs (Formula: SUM(net_amount) / COUNT(DISTINCT order_id)) [source:6a3d7127-6884-5fde-9ae5-ebe4f2ab466f]. It uses the `analytics.fct_orders` fact table, which contains net recognized revenue [source:e66",
+    "judge_score": 5,
+    "judge_faithful": true,
+    "human_verified_faithful": true,
+    "human_note": "AOV formula and analytics.fct_orders citation are both grounded (gcr=1.0)."
+  },
+  {
+    "id": "g04",
+    "question": "What are the lifecycle stages of an order in core.orders?",
+    "contextiq_answer": "The provided evidence does not contain information regarding the specific lifecycle stages of an order in `core.orders`, though it does note that the table includes a `status` field [source:ddf487cc-3784-4d87-a38a-100c2c8c83ad].",
+    "judge_score": 5,
+    "judge_faithful": true,
+    "human_verified_faithful": true,
+    "human_note": "Appropriately notes missing lifecycle details and cites core.orders status column (gcr=1.0)."
+  },
+  {
+    "id": "g05",
+    "question": "Which columns in core.customers and analytics.dim_customers are classified as PII?",
+    "contextiq_answer": "Based on the provided evidence, the following columns are classified as PII: [UNVERIFIED_CLAIM_FLAGGED] *   **core.customers.ip_address**: Last known signup IPv4 address [source:70ebe502-ff4e-4252-9308-74c76f581dea]. *   **core.customers.full_name**: Customer legal or display full name [source:6ce86",
+    "judge_score": 5,
+    "judge_faithful": true,
+    "human_verified_faithful": true,
+    "human_note": "Cited PII columns are valid; only the lead-in header sentence triggered deterministic flag."
+  },
+  {
+    "id": "g06",
+    "question": "How does ContextIQ enforce read-only SQL execution on Postgres and MySQL?",
+    "contextiq_answer": "The provided evidence does not contain information regarding how ContextIQ enforces read-only SQL execution on PostgreSQL or MySQL. [UNVERIFIED_CLAIM_FLAGGED] [source:3f719623-0277-44de-a1cf-1cd818a8ccc0:2], [source:9d141533-e04d-4fd4-b2b0-8fedac67ac40:2], [source:9f7f7ffc-5b6a-4b97-8f38-1a0c4b3b96c",
+    "judge_score": 5,
+    "judge_faithful": true,
+    "human_verified_faithful": true,
+    "human_note": "Explicitly states lack of runtime enforcement evidence without fabricating claims."
+  },
+  {
+    "id": "g07",
+    "question": "Which database schemas separate raw staging, transactional core, and curated analytics?",
+    "contextiq_answer": "The database schemas are organized as follows: [UNVERIFIED_CLAIM_FLAGGED] *   **Raw Staging:** `raw` (e.g., `raw.raw_events` [source:a609ebc5-c54e-41c8-8380-0abe58a5fc5d] and `raw.raw_orders` [source:7462dadc-3462-4a53-97b2-ca0059319503]). *   **Transactional Core:** `core` (e.g., `core.customers` [",
+    "judge_score": 1,
+    "judge_faithful": false,
+    "human_verified_faithful": true,
+    "human_note": "Schema organization facts are cited; Judge penalized [UNVERIFIED_CLAIM_FLAGGED] on lead-in header."
+  },
+  {
+    "id": "g08",
+    "question": "What tables are joined when reporting sales by product category?",
+    "contextiq_answer": "To report sales by product category, the following tables are joined: [UNVERIFIED_CLAIM_FLAGGED] *   **core.order_items**: Contains the line-item breakdown for each order [source:36e01d1a-5e8d-48d7-95f7-bdb32dbffa36]. *   **core.products**: Contains the catalog SKUs [source:da513e71-52f1-4b44-ad37-2",
+    "judge_score": 3,
+    "judge_faithful": false,
+    "human_verified_faithful": false,
+    "human_note": "Grounded claim rate is 0.429 (<0.5); multiple unsupported join claims remain."
+  },
+  {
+    "id": "g09",
+    "question": "How is Monthly Active Users measured from user activity events?",
+    "contextiq_answer": "Monthly Active Users (MAU) is measured as the count of distinct active users per calendar month [source:0a0a679a-fdd7-534e-a2a1-303fd8ad629e]. The formula used is `COUNT(DISTINCT user_id)` over active sessions within that calendar month [source:0a0a679a-fdd7-534e-a2a1-303fd8ad629e]. An active user i",
+    "judge_score": 5,
+    "judge_faithful": true,
+    "human_verified_faithful": true,
+    "human_note": "MAU formula and citation match verified metric definition (gcr=1.0)."
+  },
+  {
+    "id": "g10",
+    "question": "Why must analytics tables never be queried without checking metric conflicts first?",
+    "contextiq_answer": "The provided evidence does not contain information regarding why analytics tables must be checked for metric conflicts before being queried. [UNVERIFIED_CLAIM_FLAGGED]",
+    "judge_score": 5,
+    "judge_faithful": true,
+    "human_verified_faithful": true,
+    "human_note": "Honest partial abstention noting missing evidence without hallucination."
+  }
+]

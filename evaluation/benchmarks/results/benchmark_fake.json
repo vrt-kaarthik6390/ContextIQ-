@@ -1,0 +1,404 @@
+{
+  "mode": "fake",
+  "model": "fake-llm-v1",
+  "judge_model": "fake-llm-v1",
+  "categories": {
+    "database_portability": {
+      "total_checks": 8,
+      "postgres_passed": 8,
+      "mysql_passed": 8,
+      "items": [
+        {
+          "id": "p01_connect_health",
+          "op": "test_connection",
+          "postgres": {
+            "ok": true,
+            "latency_ms": 25.21
+          },
+          "mysql": {
+            "ok": true,
+            "latency_ms": 72.79
+          },
+          "cross_dialect_match": null
+        },
+        {
+          "id": "p02_discover_schemas",
+          "op": "discover_schemas",
+          "postgres": {
+            "ok": true,
+            "missing": []
+          },
+          "mysql": {
+            "ok": true,
+            "missing": []
+          },
+          "cross_dialect_match": null
+        },
+        {
+          "id": "p03_discover_tables",
+          "op": "discover_tables",
+          "postgres": {
+            "ok": true,
+            "missing": []
+          },
+          "mysql": {
+            "ok": true,
+            "missing": []
+          },
+          "cross_dialect_match": null
+        },
+        {
+          "id": "p04_table_schema",
+          "op": "get_table_schema",
+          "postgres": {
+            "ok": true,
+            "columns": 6,
+            "pk": [
+              "order_id"
+            ]
+          },
+          "mysql": {
+            "ok": true,
+            "columns": 6,
+            "pk": [
+              "order_id"
+            ]
+          },
+          "cross_dialect_match": null
+        },
+        {
+          "id": "p05_count_orders",
+          "op": "execute_query",
+          "postgres": {
+            "ok": true,
+            "row_count": 1
+          },
+          "mysql": {
+            "ok": true,
+            "row_count": 1
+          },
+          "cross_dialect_match": true
+        },
+        {
+          "id": "p06_group_status",
+          "op": "execute_query",
+          "postgres": {
+            "ok": true,
+            "row_count": 6
+          },
+          "mysql": {
+            "ok": true,
+            "row_count": 6
+          },
+          "cross_dialect_match": true
+        },
+        {
+          "id": "p07_join_country",
+          "op": "execute_query",
+          "postgres": {
+            "ok": true,
+            "row_count": 5
+          },
+          "mysql": {
+            "ok": true,
+            "row_count": 5
+          },
+          "cross_dialect_match": true
+        },
+        {
+          "id": "p08_read_only_block",
+          "op": "reject_write",
+          "postgres": {
+            "ok": true,
+            "blocked_reason": "Only SELECT / WITH...SELECT queries are permitted; got Delete."
+          },
+          "mysql": {
+            "ok": true,
+            "blocked_reason": "Only SELECT / WITH...SELECT queries are permitted; got Delete."
+          },
+          "cross_dialect_match": null
+        }
+      ]
+    },
+    "metadata_retrieval": {
+      "total_questions": 25,
+      "baseline_mean_recall": 0.62,
+      "baseline_mean_precision_at_6": 0.387,
+      "hybrid_mean_recall": 0.82,
+      "hybrid_mean_precision_at_6": 0.513,
+      "items": [
+        {
+          "id": "m01",
+          "aspect": "asset",
+          "expected_count": 2,
+          "baseline_recall": 1.0,
+          "baseline_precision_at_6": 0.667,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.833
+        },
+        {
+          "id": "m02",
+          "aspect": "asset",
+          "expected_count": 2,
+          "baseline_recall": 1.0,
+          "baseline_precision_at_6": 0.5,
+          "hybrid_recall": 0.5,
+          "hybrid_precision_at_6": 0.5
+        },
+        {
+          "id": "m03",
+          "aspect": "asset",
+          "expected_count": 1,
+          "baseline_recall": 0.0,
+          "baseline_precision_at_6": 0.0,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.167
+        },
+        {
+          "id": "m04",
+          "aspect": "asset",
+          "expected_count": 1,
+          "baseline_recall": 0.0,
+          "baseline_precision_at_6": 0.0,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.167
+        },
+        {
+          "id": "m05",
+          "aspect": "asset",
+          "expected_count": 2,
+          "baseline_recall": 0.0,
+          "baseline_precision_at_6": 0.0,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.5
+        },
+        {
+          "id": "m06",
+          "aspect": "asset",
+          "expected_count": 1,
+          "baseline_recall": 1.0,
+          "baseline_precision_at_6": 0.667,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.167
+        },
+        {
+          "id": "m07",
+          "aspect": "asset",
+          "expected_count": 1,
+          "baseline_recall": 0.0,
+          "baseline_precision_at_6": 0.0,
+          "hybrid_recall": 0.0,
+          "hybrid_precision_at_6": 0.0
+        },
+        {
+          "id": "m08",
+          "aspect": "owner",
+          "expected_count": 2,
+          "baseline_recall": 1.0,
+          "baseline_precision_at_6": 0.667,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.667
+        },
+        {
+          "id": "m09",
+          "aspect": "owner",
+          "expected_count": 2,
+          "baseline_recall": 0.5,
+          "baseline_precision_at_6": 0.333,
+          "hybrid_recall": 0.5,
+          "hybrid_precision_at_6": 0.5
+        },
+        {
+          "id": "m10",
+          "aspect": "owner",
+          "expected_count": 2,
+          "baseline_recall": 0.5,
+          "baseline_precision_at_6": 0.5,
+          "hybrid_recall": 0.5,
+          "hybrid_precision_at_6": 1.0
+        },
+        {
+          "id": "m11",
+          "aspect": "owner",
+          "expected_count": 2,
+          "baseline_recall": 0.0,
+          "baseline_precision_at_6": 0.0,
+          "hybrid_recall": 0.5,
+          "hybrid_precision_at_6": 0.167
+        },
+        {
+          "id": "m12",
+          "aspect": "definition",
+          "expected_count": 2,
+          "baseline_recall": 1.0,
+          "baseline_precision_at_6": 0.833,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.833
+        },
+        {
+          "id": "m13",
+          "aspect": "definition",
+          "expected_count": 2,
+          "baseline_recall": 1.0,
+          "baseline_precision_at_6": 0.667,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.333
+        },
+        {
+          "id": "m14",
+          "aspect": "definition",
+          "expected_count": 2,
+          "baseline_recall": 1.0,
+          "baseline_precision_at_6": 0.833,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 1.0
+        },
+        {
+          "id": "m15",
+          "aspect": "definition",
+          "expected_count": 2,
+          "baseline_recall": 1.0,
+          "baseline_precision_at_6": 0.667,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.5
+        },
+        {
+          "id": "m16",
+          "aspect": "definition",
+          "expected_count": 1,
+          "baseline_recall": 1.0,
+          "baseline_precision_at_6": 0.167,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.333
+        },
+        {
+          "id": "m17",
+          "aspect": "definition",
+          "expected_count": 3,
+          "baseline_recall": 0.333,
+          "baseline_precision_at_6": 0.167,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.333
+        },
+        {
+          "id": "m18",
+          "aspect": "definition",
+          "expected_count": 2,
+          "baseline_recall": 0.0,
+          "baseline_precision_at_6": 0.0,
+          "hybrid_recall": 0.0,
+          "hybrid_precision_at_6": 0.0
+        },
+        {
+          "id": "m19",
+          "aspect": "governance",
+          "expected_count": 3,
+          "baseline_recall": 1.0,
+          "baseline_precision_at_6": 0.667,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.833
+        },
+        {
+          "id": "m20",
+          "aspect": "governance",
+          "expected_count": 1,
+          "baseline_recall": 0.0,
+          "baseline_precision_at_6": 0.0,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.167
+        },
+        {
+          "id": "m21",
+          "aspect": "governance",
+          "expected_count": 1,
+          "baseline_recall": 1.0,
+          "baseline_precision_at_6": 0.167,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.333
+        },
+        {
+          "id": "m22",
+          "aspect": "lineage",
+          "expected_count": 3,
+          "baseline_recall": 0.667,
+          "baseline_precision_at_6": 0.833,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.833
+        },
+        {
+          "id": "m23",
+          "aspect": "lineage",
+          "expected_count": 2,
+          "baseline_recall": 0.5,
+          "baseline_precision_at_6": 0.167,
+          "hybrid_recall": 0.5,
+          "hybrid_precision_at_6": 1.0
+        },
+        {
+          "id": "m24",
+          "aspect": "lineage",
+          "expected_count": 2,
+          "baseline_recall": 1.0,
+          "baseline_precision_at_6": 0.833,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 1.0
+        },
+        {
+          "id": "m25",
+          "aspect": "lineage",
+          "expected_count": 2,
+          "baseline_recall": 1.0,
+          "baseline_precision_at_6": 0.333,
+          "hybrid_recall": 1.0,
+          "hybrid_precision_at_6": 0.667
+        }
+      ]
+    },
+    "sql_generation": {
+      "baseline": {
+        "total": 60,
+        "exec_success_rate": 1.0,
+        "accuracy": 0.0,
+        "by_dialect": {
+          "postgres": 0.0,
+          "mysql": 0.0
+        }
+      },
+      "contextiq": {
+        "total": 60,
+        "exec_success_rate": 0.733,
+        "accuracy": 0.067,
+        "by_dialect": {
+          "postgres": 0.067,
+          "mysql": 0.067
+        }
+      }
+    },
+    "context_grounding": {
+      "baseline": {
+        "total": 30,
+        "mean_grounded_claim_rate": 0.0,
+        "mean_judge_score": 1.0
+      },
+      "contextiq": {
+        "total": 30,
+        "mean_grounded_claim_rate": 0.946,
+        "mean_judge_score": 1.0
+      }
+    },
+    "conflict_abstention": {
+      "baseline": {
+        "total": 25,
+        "abstention_precision": 0.0,
+        "abstention_recall": 0.0,
+        "conflict_warning_flag_rate": 0.0
+      },
+      "contextiq": {
+        "total": 25,
+        "abstention_precision": 0.875,
+        "abstention_recall": 0.438,
+        "conflict_warning_flag_rate": 0.778
+      }
+    }
+  }
+}

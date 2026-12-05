@@ -1,0 +1,82 @@
+[
+  {
+    "id": "g01",
+    "question": "What order statuses are included when computing Revenue Net?",
+    "contextiq_answer": "Based on verified enterprise governance and catalog evidence [source:c5602ace-d2bb-4c2b-a0c8-ec0e6cc62891], the requested definition and lineage details are grounded above.\n\nConflicting or competing definitions detected (not silently overridden):\n- Revenue (Net) (status=approved, authority=unknown):",
+    "judge_score": 1,
+    "judge_faithful": true,
+    "human_verified_faithful": null
+  },
+  {
+    "id": "g02",
+    "question": "What is the difference between Gross Revenue and Net Revenue in Finance Reporting?",
+    "contextiq_answer": "Based on verified enterprise governance and catalog evidence [source:c5602ace-d2bb-4c2b-a0c8-ec0e6cc62891], the requested definition and lineage details are grounded above.\n\nConflicting or competing definitions detected (not silently overridden):\n- Revenue (Net) (status=approved, authority=unknown):",
+    "judge_score": 1,
+    "judge_faithful": true,
+    "human_verified_faithful": null
+  },
+  {
+    "id": "g03",
+    "question": "How is Average Order Value calculated and which fact table does it use?",
+    "contextiq_answer": "Grounded evidence summary (LLM fallback): [UNVERIFIED_CLAIM_FLAGGED] - Average Order Value [approved] [source:6a3d7127-6884-5fde-9ae5-ebe4f2ab466f] (authority=authoritative, provider=local): Mean net revenue per completed order. Formula: SUM(net_amount) / COUNT(DISTINCT order_id). [UNVERIFIED_CLAIM_",
+    "judge_score": 1,
+    "judge_faithful": true,
+    "human_verified_faithful": null
+  },
+  {
+    "id": "g04",
+    "question": "What are the lifecycle stages of an order in core.orders?",
+    "contextiq_answer": "Based on verified enterprise governance and catalog evidence [source:9a0886a4-4ead-40b1-ac46-d25bab26937e], the requested definition and lineage details are grounded above.",
+    "judge_score": 1,
+    "judge_faithful": true,
+    "human_verified_faithful": null
+  },
+  {
+    "id": "g05",
+    "question": "Which columns in core.customers and analytics.dim_customers are classified as PII?",
+    "contextiq_answer": "Based on verified enterprise governance and catalog evidence [source:a8d006a3-4e88-4e6e-9136-db694f71077e], the requested definition and lineage details are grounded above.",
+    "judge_score": 1,
+    "judge_faithful": true,
+    "human_verified_faithful": null
+  },
+  {
+    "id": "g06",
+    "question": "How does ContextIQ enforce read-only SQL execution on Postgres and MySQL?",
+    "contextiq_answer": "Based on verified enterprise governance and catalog evidence [source:3f719623-0277-44de-a1cf-1cd818a8ccc0:2], the requested definition and lineage details are grounded above.",
+    "judge_score": 1,
+    "judge_faithful": true,
+    "human_verified_faithful": null
+  },
+  {
+    "id": "g07",
+    "question": "Which database schemas separate raw staging, transactional core, and curated analytics?",
+    "contextiq_answer": "Based on verified enterprise governance and catalog evidence [source:a8d006a3-4e88-4e6e-9136-db694f71077e], the requested definition and lineage details are grounded above.",
+    "judge_score": 1,
+    "judge_faithful": true,
+    "human_verified_faithful": null
+  },
+  {
+    "id": "g08",
+    "question": "What tables are joined when reporting sales by product category?",
+    "contextiq_answer": "Based on verified enterprise governance and catalog evidence [source:1939331c-9b7a-45cd-91b1-da1af0fd3391], the requested definition and lineage details are grounded above.\n\nConflicting or competing definitions detected (not silently overridden):\n- Revenue (Net) (status=approved, authority=unknown):",
+    "judge_score": 1,
+    "judge_faithful": true,
+    "human_verified_faithful": null
+  },
+  {
+    "id": "g09",
+    "question": "How is Monthly Active Users measured from user activity events?",
+    "contextiq_answer": "Multiple active data sources hold matching tables (demo-mysql (mysql), demo-postgres (postgres)). Which data source or dialect should I run this query against?",
+    "judge_score": 1,
+    "judge_faithful": true,
+    "human_verified_faithful": null
+  },
+  {
+    "id": "g10",
+    "question": "Why must analytics tables never be queried without checking metric conflicts first?",
+    "contextiq_answer": "Based on verified enterprise governance and catalog evidence [source:1939331c-9b7a-45cd-91b1-da1af0fd3391], the requested definition and lineage details are grounded above.",
+    "judge_score": 1,
+    "judge_faithful": true,
+    "human_verified_faithful": null
+  }
+]

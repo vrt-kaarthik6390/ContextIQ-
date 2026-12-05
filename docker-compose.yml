@@ -96,6 +96,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      target: dev
     container_name: contextiq-backend
     restart: unless-stopped
     mem_limit: 1g
@@ -119,7 +120,7 @@ services:
       - backend_venv:/app/.venv
       - ./infrastructure/scripts:/infrastructure/scripts:ro
       - ./docs-demo:/docs-demo:ro
-      - ./evaluation:/evaluation:ro
+      - ./evaluation:/evaluation
       - huggingface_cache:/root/.cache/huggingface
     depends_on:
       postgres:
@@ -137,6 +138,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      target: dev
     container_name: contextiq-frontend
     restart: unless-stopped
     mem_limit: 1g

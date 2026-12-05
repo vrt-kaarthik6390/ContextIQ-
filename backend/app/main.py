@@ -48,6 +48,7 @@ from app.governance.service import GovernanceService
 from app.llm.factory import create_embedding_client, create_llm_client
 from app.mcp.client_manager import McpClientManager
 from app.metadata.providers.factory import MetadataProviderFactory
+from app.observability.metrics import router as metrics_router
 from app.rag.baseline import VectorOnlyBaselineRetriever
 from app.rag.ingestion.pipeline import DocumentIngestionService
 from app.rag.retrieval.hybrid import HybridRetriever
@@ -258,6 +259,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             content={"detail": "Internal server error."},
         )
 
+    application.include_router(metrics_router)
     application.include_router(health.router)
     application.include_router(health.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(auth.router, prefix=app_settings.API_V1_PREFIX)

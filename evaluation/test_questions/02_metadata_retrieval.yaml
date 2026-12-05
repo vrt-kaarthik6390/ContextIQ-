@@ -1,0 +1,148 @@
+category: metadata_retrieval
+questions:
+- id: m01
+  aspect: asset
+  question: Which dataset contains fact-level recognized order revenue?
+  expected_entities:
+  - analytics.fct_orders
+  - core.orders
+- id: m02
+  aspect: asset
+  question: Where are customer dimension profiles and country codes stored?
+  expected_entities:
+  - analytics.dim_customers
+  - core.customers
+- id: m03
+  aspect: asset
+  question: Which source table stores raw uncleaned order events?
+  expected_entities:
+  - raw.raw_orders
+- id: m04
+  aspect: asset
+  question: Which table records individual payment transactions and statuses?
+  expected_entities:
+  - core.payments
+- id: m05
+  aspect: asset
+  question: Which tables store product catalog items and their category names?
+  expected_entities:
+  - core.products
+  - core.categories
+- id: m06
+  aspect: asset
+  question: Which analytics table aggregates daily user activity events?
+  expected_entities:
+  - analytics.fact_user_activity
+- id: m07
+  aspect: asset
+  question: Which table stores line-item quantities and unit prices for orders?
+  expected_entities:
+  - core.order_items
+- id: m08
+  aspect: owner
+  question: Who owns analytics.fct_orders and revenue reporting datasets?
+  expected_entities:
+  - finance team
+  - analytics.fct_orders
+- id: m09
+  aspect: owner
+  question: Which team owns core operational order and customer tables?
+  expected_entities:
+  - commerce
+  - core.orders
+- id: m10
+  aspect: owner
+  question: Who is the owner of analytics.fact_user_activity and growth metrics?
+  expected_entities:
+  - growth
+  - analytics.fact_user_activity
+- id: m11
+  aspect: owner
+  question: Who maintains the raw ingestion layer datasets?
+  expected_entities:
+  - data platform
+  - raw.raw_orders
+- id: m12
+  aspect: definition
+  question: What is the definition of Average Order Value?
+  expected_entities:
+  - average order value
+  - analytics.fct_orders
+- id: m13
+  aspect: definition
+  question: How is Monthly Active Users defined and computed?
+  expected_entities:
+  - monthly active users
+  - analytics.fact_user_activity
+- id: m14
+  aspect: definition
+  question: What does Revenue mean across Finance reporting metrics?
+  expected_entities:
+  - revenue
+  - analytics.fct_orders
+- id: m15
+  aspect: definition
+  question: What is the definition of Daily Active Users?
+  expected_entities:
+  - daily active users
+  - analytics.fact_user_activity
+- id: m16
+  aspect: definition
+  question: How is Conversion Rate defined in the glossary and governance catalog?
+  expected_entities:
+  - conversion rate
+- id: m17
+  aspect: definition
+  question: What is the DAU MAU stickiness ratio metric?
+  expected_entities:
+  - stickiness
+  - daily active users
+  - monthly active users
+- id: m18
+  aspect: definition
+  question: What is the definition of Lifetime Spend or Customer LTV?
+  expected_entities:
+  - customer_ltv
+  - dim_customers
+- id: m19
+  aspect: governance
+  question: Which sensitivity policy governs PII customer fields such as email?
+  expected_entities:
+  - pii
+  - dim_customers
+  - customers
+- id: m20
+  aspect: governance
+  question: What governance issue affects Session Bounce Rate?
+  expected_entities:
+  - session bounce rate
+- id: m21
+  aspect: governance
+  question: Why is Daily Active Users v1 flagged in governance?
+  expected_entities:
+  - daily active users
+- id: m22
+  aspect: lineage
+  question: What upstream tables feed analytics.fct_orders?
+  expected_entities:
+  - analytics.fct_orders
+  - core.orders
+  - core.order_items
+- id: m23
+  aspect: lineage
+  question: What upstream dataset does core.orders derive from?
+  expected_entities:
+  - core.orders
+  - raw.raw_orders
+- id: m24
+  aspect: lineage
+  question: Which metrics are computed from analytics.fct_orders?
+  expected_entities:
+  - analytics.fct_orders
+  - average order value
+- id: m25
+  aspect: lineage
+  question: What columns and upstream tables link to analytics.dim_customers?
+  expected_entities:
+  - analytics.dim_customers
+  - core.customers

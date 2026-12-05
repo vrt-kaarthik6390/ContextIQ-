@@ -38,3 +38,12 @@ Thumbs.db
 
 # OpenMetadata standalone ingestion venv
 infrastructure/openmetadata/.venv/
+
+# Evaluation intermediate per-item cache
+evaluation/benchmarks/results/cache/
+evaluation/benchmarks/results/*_partial.json
+
+# Coverage artifacts
+.coverage
+coverage.*
+htmlcov/

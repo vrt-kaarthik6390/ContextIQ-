@@ -12,6 +12,8 @@ from collections import defaultdict, deque
 import structlog
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.observability.metrics import record_http_request
+
 logger = structlog.get_logger("contextiq.http")
 REQUEST_ID_HEADER = b"x-request-id"
 
@@ -62,7 +64,14 @@ class RequestIDMiddleware:
         try:
             await self.app(scope, receive, send_with_request_id)
         finally:
-            duration_ms = round((time.perf_counter() - start) * 1000, 2)
+            elapsed_s = time.perf_counter() - start
+            duration_ms = round(elapsed_s * 1000, 2)
+            record_http_request(
+                str(scope.get("method", "GET")),
+                str(scope.get("path", "/")),
+                status_code,
+                elapsed_s,
+            )
             logger.info(
                 "http_request",
                 method=scope.get("method", ""),

@@ -1,0 +1,59 @@
+category: database_portability
+dialects:
+- postgres
+- mysql
+checks:
+- id: p01_connect_health
+  op: test_connection
+  description: Read-only connection succeeds
+- id: p02_discover_schemas
+  op: discover_schemas
+  expected_schemas:
+  - core
+  - analytics
+- id: p03_discover_tables
+  op: discover_tables
+  expected_tables:
+  - core.orders
+  - core.customers
+  - core.products
+  - core.categories
+  - core.order_items
+  - core.payments
+  - analytics.fct_orders
+  - analytics.dim_customers
+- id: p04_table_schema
+  op: get_table_schema
+  schema: core
+  table: orders
+  expected_pk:
+  - order_id
+- id: p05_count_orders
+  op: execute_query
+  sql:
+    postgres: SELECT COUNT(*) AS cnt FROM core.orders
+    mysql: SELECT COUNT(*) AS cnt FROM core.orders
+  compare_across_dialects: true
+- id: p06_group_status
+  op: execute_query
+  sql:
+    postgres: SELECT status, COUNT(*) AS cnt FROM core.orders GROUP BY status ORDER
+      BY status
+    mysql: SELECT status, COUNT(*) AS cnt FROM core.orders GROUP BY status ORDER BY
+      status
+  compare_across_dialects: true
+- id: p07_join_country
+  op: execute_query
+  sql:
+    postgres: SELECT c.country_code, COUNT(*) AS cnt FROM core.orders o JOIN core.customers
+      c ON o.customer_id = c.customer_id GROUP BY c.country_code ORDER BY cnt DESC,
+      c.country_code ASC LIMIT 5
+    mysql: SELECT c.country_code, COUNT(*) AS cnt FROM core.orders o JOIN core.customers
+      c ON o.customer_id = c.customer_id GROUP BY c.country_code ORDER BY cnt DESC,
+      c.country_code ASC LIMIT 5
+  compare_across_dialects: true
+- id: p08_read_only_block
+  op: reject_write
+  sql:
+    postgres: DELETE FROM core.orders WHERE order_id = -1
+    mysql: DELETE FROM core.orders WHERE order_id = -1

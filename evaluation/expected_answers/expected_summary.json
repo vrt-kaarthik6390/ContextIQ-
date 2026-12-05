@@ -1,0 +1,31 @@
+{
+  "categories": {
+    "01_database_portability": {
+      "count": 8,
+      "dialects": [
+        "postgres",
+        "mysql"
+      ],
+      "llm_calls": 0
+    },
+    "02_metadata_retrieval": {
+      "count": 25,
+      "llm_calls": 0
+    },
+    "03_sql_generation": {
+      "count": 30,
+      "dialects": [
+        "postgres",
+        "mysql"
+      ],
+      "source_file": "evaluation/test_questions/sql_questions.yaml"
+    },
+    "04_context_grounding": {
+      "count": 30,
+      "judge_rubric": "1-5 groundedness & binary faithful"
+    },
+    "05_conflict_abstention": {
+      "count": 25
+    }
+  }
+}

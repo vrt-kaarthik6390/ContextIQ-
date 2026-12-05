@@ -222,9 +222,18 @@ async def test_live_gemini_agent_end_to_end() -> None:
     app = create_app(settings=settings)
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://testserver", headers=auth_headers(app)
+        ) as client:
             res = await client.post(
                 "/api/v1/chat", json={"question": "What is Monthly Active Users?"}
             )
             assert res.status_code == 200
-            assert res.json()["answer"]
+            body = res.json()
+            assert body["answer"]
+            if body.get("session_id"):
+                async with app.state.db_session_factory() as sess:
+                    await sess.execute(
+                        delete(ChatSession).where(ChatSession.id == uuid.UUID(body["session_id"]))
+                    )
+                    await sess.commit()

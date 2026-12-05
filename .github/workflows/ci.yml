@@ -1,0 +1,121 @@
+name: ContextIQ CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: contextiq
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: contextiq
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U contextiq -d contextiq"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      demo-pg:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: demo_admin
+          POSTGRES_PASSWORD: ci_demo_password
+          POSTGRES_DB: demo_ecommerce
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd="pg_isready -U demo_admin -d demo_ecommerce"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      demo-mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          MYSQL_DATABASE: core
+          MYSQL_USER: demo_admin
+          MYSQL_PASSWORD: ci_demo_password
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -pci_root_password --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+
+      chromadb:
+        image: chromadb/chroma:1.5.9
+        ports:
+          - 8001:8000
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --frozen
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint backend & frontend
+        run: |
+          cd backend && uv run ruff check .
+          cd ../frontend && npm run lint && npx tsc --noEmit
+
+      - name: Run frontend unit & component tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Migrate & seed demo databases
+        env:
+          DATABASE_URL: postgresql+asyncpg://contextiq:ci_password@localhost:5433/contextiq
+          DEMO_PG_HOST: localhost
+          DEMO_PG_PORT: "5434"
+          DEMO_PG_ADMIN_USER: demo_admin
+          DEMO_PG_ADMIN_PASSWORD: ci_demo_password
+          DEMO_MYSQL_HOST: localhost
+          DEMO_MYSQL_PORT: "3307"
+          DEMO_MYSQL_ROOT_PASSWORD: ci_root_password
+          SECRETS_ENCRYPTION_KEY: ""
+        run: |
+          cd backend
+          uv run alembic upgrade head
+          uv run python ../infrastructure/scripts/seed_demo.py
+
+      - name: Run backend unit, security, and integration tests
+        working-directory: backend
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+asyncpg://contextiq:ci_password@localhost:5433/contextiq
+          DEMO_PG_HOST: localhost
+          DEMO_PG_PORT: "5434"
+          DEMO_MYSQL_HOST: localhost
+          DEMO_MYSQL_PORT: "3307"
+          CHROMA_HOST: localhost
+          CHROMA_PORT: "8001"
+        run: |
+          uv run pytest -v -m "not live_llm and not requires_openmetadata"

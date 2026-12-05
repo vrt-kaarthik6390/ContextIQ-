@@ -1,0 +1,34 @@
+services:
+  demo-pg:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.5"
+    environment:
+      POSTGRES_USER: ${DEMO_PG_USER:-demo_admin}
+      POSTGRES_PASSWORD: ${DEMO_PG_PASSWORD:?DEMO_PG_PASSWORD must be set in .env}
+      POSTGRES_DB: ${DEMO_PG_DB:-demo_ecommerce}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DEMO_PG_USER:-demo_admin} -d ${DEMO_PG_DB:-demo_ecommerce}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  demo-mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1.0"
+    environment:
+      MYSQL_DATABASE: ${DEMO_MYSQL_DATABASE:-core}
+      MYSQL_USER: ${DEMO_MYSQL_USER:-demo_admin}
+      MYSQL_PASSWORD: ${DEMO_MYSQL_PASSWORD:?DEMO_MYSQL_PASSWORD must be set in .env}
+      MYSQL_ROOT_PASSWORD: ${DEMO_MYSQL_ROOT_PASSWORD:?DEMO_MYSQL_ROOT_PASSWORD must be set in .env}
+    volumes:
+      - ./infrastructure/mysql/my.cnf:/etc/mysql/conf.d/low_memory.cnf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
