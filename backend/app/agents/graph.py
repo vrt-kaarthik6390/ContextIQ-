@@ -17,15 +17,15 @@ from app.agents.nodes.plan_retrieval import run_plan_retrieval
 from app.agents.nodes.resolve_conflicts import run_resolve_conflicts
 from app.agents.nodes.retrieve_documents import run_retrieve_documents
 from app.agents.nodes.retrieve_metadata import run_retrieve_metadata
-from app.agents.nodes.sql_stubs import (
-    run_execute_query_stub,
-    run_generate_sql_stub,
-    run_validate_sql_stub,
+from app.agents.nodes.sql_nodes import (
+    run_execute_query,
+    run_generate_sql,
+    run_validate_sql,
 )
 from app.agents.nodes.validate_evidence import run_validate_evidence
 from app.agents.runtime import AgentRuntime
 from app.agents.state import AgentResponse, AgentState
-from app.llm.middleware import question_budget_scope
+from app.llm.middleware import get_active_budget, question_budget_scope
 
 
 def _route_after_plan(state: AgentState) -> str:
@@ -56,10 +56,43 @@ def _route_after_schema(state: AgentState) -> str:
 
 
 def _route_after_validation(state: AgentState) -> str:
-    if int(state.get("step_count", 0)) >= 20:
+    if int(state.get("step_count", 0)) >= 24:
         return "generate_response"
     decision = state.get("decision", "answer")
     if decision == "needs_sql":
+        return "generate_sql"
+    return "generate_response"
+
+
+def _can_retry_sql(state: AgentState, max_repairs: int) -> bool:
+    if int(state.get("step_count", 0)) >= 24:
+        return False
+    if int(state.get("sql_attempts", 0)) > max_repairs:
+        return False
+    budget = get_active_budget()
+    return not (budget is not None and budget.calls_used >= budget.max_calls)
+
+
+def _route_after_generate_sql(state: AgentState) -> str:
+    if state.get("decision") == "clarify" or state.get("sql_blocked_reason"):
+        return "generate_response"
+    if not state.get("sql"):
+        return "generate_response"
+    return "validate_sql"
+
+
+def _route_after_validate_sql(state: AgentState, max_repairs: int) -> str:
+    if (state.get("sql_validation") or {}).get("ok"):
+        return "execute_query"
+    if _can_retry_sql(state, max_repairs):
+        return "generate_sql"
+    return "generate_response"
+
+
+def _route_after_execute_query(state: AgentState, max_repairs: int) -> str:
+    if state.get("query_result") is not None:
+        return "generate_response"
+    if _can_retry_sql(state, max_repairs):
         return "generate_sql"
     return "generate_response"
 
@@ -71,7 +104,7 @@ def build_agent_graph(
 ) -> Any:
     """Construct and compile ContextIQ's conditional LangGraph StateGraph."""
     timeout = runtime.node_timeout_seconds
-    io_timeout = timeout * 3.0 if timeout >= 5.0 else timeout
+    io_timeout = timeout * 4.0 if timeout >= 5.0 else timeout
     workflow = StateGraph(AgentState)
 
     workflow.add_node(
@@ -128,15 +161,27 @@ def build_agent_graph(
     )
     workflow.add_node(
         "generate_sql",
-        make_timed_node("generate_sql", run_generate_sql_stub, timeout_seconds=timeout),
+        make_timed_node(
+            "generate_sql",
+            lambda s: run_generate_sql(s, runtime),
+            timeout_seconds=io_timeout,
+        ),
     )
     workflow.add_node(
         "validate_sql",
-        make_timed_node("validate_sql", run_validate_sql_stub, timeout_seconds=timeout),
+        make_timed_node(
+            "validate_sql",
+            lambda s: run_validate_sql(s, runtime),
+            timeout_seconds=timeout,
+        ),
     )
     workflow.add_node(
         "execute_query",
-        make_timed_node("execute_query", run_execute_query_stub, timeout_seconds=timeout),
+        make_timed_node(
+            "execute_query",
+            lambda s: run_execute_query(s, runtime),
+            timeout_seconds=io_timeout,
+        ),
     )
     workflow.add_node(
         "generate_response",
@@ -187,9 +232,32 @@ def build_agent_graph(
             "generate_response": "generate_response",
         },
     )
-    workflow.add_edge("generate_sql", "validate_sql")
-    workflow.add_edge("validate_sql", "execute_query")
-    workflow.add_edge("execute_query", "generate_response")
+    max_repairs = runtime.settings.SQL_MAX_REPAIR_ATTEMPTS
+    workflow.add_conditional_edges(
+        "generate_sql",
+        _route_after_generate_sql,
+        {
+            "validate_sql": "validate_sql",
+            "generate_response": "generate_response",
+        },
+    )
+    workflow.add_conditional_edges(
+        "validate_sql",
+        lambda s: _route_after_validate_sql(s, max_repairs),
+        {
+            "execute_query": "execute_query",
+            "generate_sql": "generate_sql",
+            "generate_response": "generate_response",
+        },
+    )
+    workflow.add_conditional_edges(
+        "execute_query",
+        lambda s: _route_after_execute_query(s, max_repairs),
+        {
+            "generate_response": "generate_response",
+            "generate_sql": "generate_sql",
+        },
+    )
     workflow.add_edge("generate_response", END)
 
     return workflow.compile(checkpointer=checkpointer or MemorySaver())
@@ -215,7 +283,17 @@ def make_initial_state(
         "canonical_context": {},
         "conflicts": [],
         "evidence_assessment": {},
+        "selected_data_source": {},
+        "sql_context": {},
         "sql": None,
+        "sql_tables_used": [],
+        "sql_assumptions": [],
+        "sql_metric_used": None,
+        "sql_validation": {},
+        "sql_attempts": 0,
+        "sql_repair_feedback": [],
+        "sql_blocked_reason": None,
+        "sql_blocked_status": None,
         "query_result": None,
         "response": {},
         "trace": [],
@@ -236,7 +314,7 @@ async def invoke_agent(
     initial = make_initial_state(
         question=question, session_id=session_id, user_context=user_context
     )
-    cfg = {"configurable": {"thread_id": session_id}, "recursion_limit": 25}
+    cfg = {"configurable": {"thread_id": session_id}, "recursion_limit": 35}
     with question_budget_scope(max_calls=runtime.settings.LLM_MAX_CALLS_PER_QUESTION):
         try:
             return await graph.ainvoke(initial, config=cfg)
@@ -268,7 +346,7 @@ async def stream_agent(
     initial = make_initial_state(
         question=question, session_id=session_id, user_context=user_context
     )
-    cfg = {"configurable": {"thread_id": session_id}, "recursion_limit": 25}
+    cfg = {"configurable": {"thread_id": session_id}, "recursion_limit": 35}
     merged: dict[str, Any] = dict(initial)
 
     with question_budget_scope(max_calls=runtime.settings.LLM_MAX_CALLS_PER_QUESTION):

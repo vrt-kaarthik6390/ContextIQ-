@@ -134,7 +134,7 @@ class GeminiLLMClient(LLMClient):
         cfg = genai_types.GenerateContentConfig(
             system_instruction=system_instruction,
             temperature=temperature,
-            max_output_tokens=max_tokens,
+            max_output_tokens=max(max_tokens, 2048),
         )
         try:
             resp = await self._client.aio.models.generate_content(

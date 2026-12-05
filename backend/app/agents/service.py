@@ -43,6 +43,15 @@ def _extract_agent_response(final_state: dict[str, Any]) -> AgentResponse:
     )
 
 
+def _merged_user_context(payload: ChatRequest) -> dict[str, Any]:
+    ctx = dict(payload.user_context or {})
+    if payload.data_source_id is not None and "data_source_id" not in ctx:
+        ctx["data_source_id"] = str(payload.data_source_id)
+    if payload.dialect and "dialect" not in ctx:
+        ctx["dialect"] = payload.dialect
+    return ctx
+
+
 class ChatAgentService:
     """Runs LangGraph turns and persists user + assistant structured messages."""
 
@@ -86,7 +95,7 @@ class ChatAgentService:
             self.runtime,
             question=payload.question,
             session_id=str(chat_sess.id),
-            user_context=payload.user_context,
+            user_context=_merged_user_context(payload),
         )
         agent_resp = _extract_agent_response(final_state)
         trace_list = [TraceStep.model_validate(t) for t in (final_state.get("trace") or [])]
@@ -135,7 +144,7 @@ class ChatAgentService:
                 self.runtime,
                 question=payload.question,
                 session_id=str(chat_sess.id),
-                user_context=payload.user_context,
+                user_context=_merged_user_context(payload),
             ):
                 if event_name == "state_complete":
                     final_state = event_payload

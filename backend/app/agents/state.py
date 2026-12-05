@@ -79,6 +79,8 @@ class ChatRequest(BaseModel):
 
     question: str = Field(..., min_length=1, max_length=4000)
     session_id: UUID | None = None
+    data_source_id: UUID | None = None
+    dialect: str | None = None
     user_context: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -136,7 +138,17 @@ class AgentState(TypedDict, total=False):
     conflicts: list[dict[str, Any]]
     evidence_assessment: dict[str, Any]
     decision: DecisionType
+    selected_data_source: dict[str, Any]
+    sql_context: dict[str, Any]
     sql: str | None
+    sql_tables_used: list[str]
+    sql_assumptions: list[str]
+    sql_metric_used: str | None
+    sql_validation: dict[str, Any]
+    sql_attempts: int
+    sql_repair_feedback: list[str]
+    sql_blocked_reason: str | None
+    sql_blocked_status: Literal["conflicting", "partial"] | None
     query_result: dict[str, Any] | None
     response: dict[str, Any]
     trace: list[dict[str, Any]]

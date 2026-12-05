@@ -32,6 +32,10 @@ async def run_resolve_conflicts(state: AgentState, runtime: AgentRuntime) -> dic
             for m in meta_items
             if str(m.get("title", "")).split(" [", 1)[0].strip().lower() == primary_name
         ] or meta_items
+    elif state.get("intent") == "analytics_query" and not primary_name:
+        focus_items = [
+            m for m in meta_items if m.get("source_type") not in ("metric", "glossary_term")
+        ]
     else:
         focus_items = meta_items
 
@@ -70,11 +74,15 @@ async def run_resolve_conflicts(state: AgentState, runtime: AgentRuntime) -> dic
         )
         if not relevant:
             continue
+        if c.conflict_type == "stale_source":
+            stale_warns = list(canonical_ctx.get("security_warnings") or [])
+            stale_warns.append(f"[stale_source] {c.suggested_resolution}")
+            canonical_ctx["security_warnings"] = list(dict.fromkeys(stale_warns))
+            continue
         is_definition_conflict = c.conflict_type in (
             "conflicting_definition",
             "cross_provider_mismatch",
             "deprecated_referenced",
-            "stale_source",
         )
         if c.status == "open" or is_definition_conflict:
             seen_keys.add(c.conflict_key)
@@ -164,6 +172,7 @@ async def run_resolve_conflicts(state: AgentState, runtime: AgentRuntime) -> dic
         )
     )
     return {
+        "canonical_context": canonical_ctx,
         "conflicts": conflicts_out,
         "trace": trace,
         "step_count": int(state.get("step_count", 0)) + 1,

@@ -7,11 +7,7 @@ from unittest.mock import MagicMock
 from app.agents.nodes.classify_intent import rule_based_intent
 from app.agents.nodes.generate_response import run_generate_response
 from app.agents.nodes.plan_retrieval import build_plan_for_intent
-from app.agents.nodes.sql_stubs import (
-    run_execute_query_stub,
-    run_generate_sql_stub,
-    run_validate_sql_stub,
-)
+from app.agents.nodes.sql_nodes import GeneratedSqlPlan
 from app.agents.nodes.validate_evidence import run_validate_evidence
 from app.agents.runtime import AgentRuntime
 from app.agents.security import sanitize_retrieved_text, verify_response_citations
@@ -70,7 +66,7 @@ def test_prompt_injection_sanitizer_and_citation_grounding_checker() -> None:
     assert stripped == ["ghost-999"]
 
 
-async def test_validate_evidence_decisions_and_sql_stubs() -> None:
+async def test_validate_evidence_decisions_and_sql_plan_contract() -> None:
     """Validate deterministic decision branches and Phase 8 SQL stub placeholders."""
     abstain_res = await run_validate_evidence(
         {
@@ -100,11 +96,12 @@ async def test_validate_evidence_decisions_and_sql_stubs() -> None:
     )
     assert sql_res["decision"] == "needs_sql"
 
-    s1 = await run_generate_sql_stub({"trace": [], "step_count": 2})
-    assert "NOT IMPLEMENTED YET" in (s1["sql"] or "")
-    s2 = await run_validate_sql_stub({"trace": s1["trace"], "step_count": 3})
-    s3 = await run_execute_query_stub({"trace": s2["trace"], "step_count": 4})
-    assert s3["query_result"]["status"] == "not_implemented"
+    plan = GeneratedSqlPlan(
+        sql="SELECT COUNT(*) AS c FROM core.orders",
+        tables_used=["core.orders"],
+        assumptions=["Order count"],
+    )
+    assert plan.tables_used == ["core.orders"]
 
 
 class _HallucinatingCitationLLM(LLMClient):

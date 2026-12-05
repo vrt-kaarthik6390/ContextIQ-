@@ -31,6 +31,14 @@ class Settings(BaseSettings):
     DEFAULT_QUERY_MAX_ROWS: int = 1000
     DEFAULT_QUERY_TIMEOUT_SECONDS: float = 15.0
 
+    # Phase 8 Intelligent SQL Engine
+    SQL_MAX_ROWS: int = 1000
+    SQL_QUERY_TIMEOUT_SECONDS: float = 15.0
+    SQL_MAX_REPAIR_ATTEMPTS: int = 2
+    SQL_ALLOW_LOW_CARDINALITY_VALUES: bool = False
+    SQL_LOW_CARDINALITY_MAX_VALUES: int = 15
+    SQL_EXPLAIN_PREFLIGHT: bool = True
+
     # LLM & Embeddings (Phase 6)
     LLM_PROVIDER: Literal["gemini", "openai_compatible", "fake"] = "gemini"
     LLM_MODEL: str = "gemini-3.8-flash"

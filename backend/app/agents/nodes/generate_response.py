@@ -10,8 +10,10 @@ from app.agents.nodes.common import build_trace_entry
 from app.agents.runtime import AgentRuntime
 from app.agents.security import verify_response_citations, wrap_evidence_block
 from app.agents.state import AgentResponse, AgentState, ResponseStatus
+from app.database.execution.query_runner import summarize_result_for_llm
 from app.llm.base import LLMMessage
 from app.llm.exceptions import LLMError, LLMQuotaExceeded
+from app.llm.middleware import get_active_budget
 
 
 def _format_conflict_appendix(conflicts: list[dict[str, Any]]) -> str:
@@ -121,32 +123,148 @@ async def run_generate_response(state: AgentState, runtime: AgentRuntime) -> dic
         }
 
     if decision == "needs_sql":
-        warnings.append(
-            "SQL generation and execution are stubbed in Phase 7 and will execute in Phase 8."
-        )
-        summary = _deterministic_evidence_summary(
-            sources=sources,
-            conflicts=conflicts,
-            lineage=lineage,
-            prefix_note=(
-                "Live SQL query execution is not implemented yet (Phase 8). "
-                "Relevant context and schema discovered:"
-            ),
-        )
+        sql_text = state.get("sql")
+        qr_data = state.get("query_result")
+        sql_ctx = state.get("sql_context") or {}
+        blocked_reason = state.get("sql_blocked_reason")
+        blocked_status = state.get("sql_blocked_status")
+        repair_errs = list(state.get("sql_repair_feedback") or [])
+        assumptions = list(state.get("sql_assumptions") or [])
+
+        for sw in sql_ctx.get("stale_warnings") or []:
+            warnings.append(str(sw))
+        if assumptions:
+            warnings.append("Assumptions: " + "; ".join(assumptions))
+        for c in conflicts:
+            warnings.append(f"[{c.get('conflict_type')}] {c.get('suggested_resolution')}")
+
+        if blocked_reason:
+            warnings.insert(0, blocked_reason)
+            answer_out = blocked_reason + _format_conflict_appendix(conflicts)
+            resp = AgentResponse(
+                answer=answer_out,
+                status="conflicting"
+                if (blocked_status == "conflicting" or conflicts)
+                else "partial",
+                confidence=None,
+                metric=primary_metric,
+                sources=sources,  # type: ignore[arg-type]
+                owner=owner,
+                lineage=lineage,
+                sql=None,
+                query_result=None,
+                warnings=list(dict.fromkeys(warnings)),
+            )
+            trace.append(
+                build_trace_entry("generate_response", started, tool_calls=["sql_governance_block"])
+            )
+            return {
+                "response": resp.model_dump(mode="json"),
+                "trace": trace,
+                "step_count": int(state.get("step_count", 0)) + 1,
+            }
+
+        if isinstance(qr_data, dict) and "execution_id" in qr_data:
+            for qw in qr_data.get("warnings") or []:
+                warnings.append(str(qw))
+            safe_stats_text = summarize_result_for_llm(qr_data)
+            llm_degraded = False
+            budget = get_active_budget()
+            if budget is not None and budget.calls_used >= budget.max_calls:
+                llm_degraded = True
+                answer_text = safe_stats_text
+                warnings.append(
+                    "LLM call budget reached after SQL repair; returning local summary stats."
+                )
+            else:
+                llm_timeout = (
+                    35.0 if runtime.node_timeout_seconds >= 5.0 else runtime.node_timeout_seconds
+                )
+                sys_sql = (
+                    "You are ContextIQ's Enterprise Intelligence assistant. Summarize the executed "
+                    "analytical query result concisely using ONLY the provided query metadata and "
+                    "aggregate summary statistics. Never invent raw rows or numbers not present."
+                )
+                usr_sql = (
+                    f"Question: {state['question']}\n"
+                    f"Dialect: {qr_data.get('dialect')}\n"
+                    f"Executed SQL: {sql_text}\n"
+                    f"Metric Used: {state.get('sql_metric_used') or 'None'}\n"
+                    f"{safe_stats_text}\n"
+                    "Provide a 1-3 sentence executive summary."
+                )
+                tool_calls.append("llm.complete")
+                try:
+                    llm_resp = await asyncio.wait_for(
+                        runtime.llm_client.complete(
+                            [
+                                LLMMessage(role="system", content=sys_sql),
+                                LLMMessage(role="user", content=usr_sql),
+                            ],
+                            temperature=0.0,
+                            max_tokens=300,
+                        ),
+                        timeout=llm_timeout,
+                    )
+                    answer_text = (llm_resp.text or "").strip() or safe_stats_text
+                except (LLMQuotaExceeded, LLMError, TimeoutError) as exc:
+                    llm_degraded = True
+                    warnings.append(
+                        f"LLM summary fallback ({str(exc) or exc.__class__.__name__}); "
+                        "returning deterministic summary statistics."
+                    )
+                    answer_text = safe_stats_text
+
+            if conflicts:
+                answer_text = f"{answer_text}{_format_conflict_appendix(conflicts)}"
+            status_out: ResponseStatus = (
+                "conflicting" if conflicts else ("partial" if llm_degraded else "verified")
+            )
+            resp = AgentResponse(
+                answer=answer_text,
+                status=status_out,
+                confidence=None,
+                metric=primary_metric,
+                sources=sources,  # type: ignore[arg-type]
+                owner=owner,
+                lineage=lineage,
+                sql=sql_text,
+                query_result=qr_data,
+                warnings=list(dict.fromkeys(warnings)),
+            )
+            trace.append(
+                build_trace_entry(
+                    "generate_response",
+                    started,
+                    tool_calls=tool_calls or ["sql_result_summary"],
+                    detail=f"status={status_out} rows={qr_data.get('row_count')}",
+                )
+            )
+            return {
+                "response": resp.model_dump(mode="json"),
+                "trace": trace,
+                "step_count": int(state.get("step_count", 0)) + 1,
+            }
+
+        # SQL validation or execution failed after repair retries
+        failure_reasons = "; ".join(repair_errs) if repair_errs else "Unable to validate SQL query."
+        warnings.extend(repair_errs)
         resp = AgentResponse(
-            answer=summary,
-            status="conflicting" if conflicts else "partial",
+            answer=f"SQL query could not be executed safely: {failure_reasons}",
+            status="error",
             confidence=None,
             metric=primary_metric,
             sources=sources,  # type: ignore[arg-type]
             owner=owner,
             lineage=lineage,
-            sql=state.get("sql"),
-            query_result=state.get("query_result"),
+            sql=sql_text,
+            query_result=None,
             warnings=list(dict.fromkeys(warnings)),
         )
         trace.append(
-            build_trace_entry("generate_response", started, tool_calls=["sql_stub_summary"])
+            build_trace_entry(
+                "generate_response", started, status="error", tool_calls=["sql_failed"]
+            )
         )
         return {
             "response": resp.model_dump(mode="json"),
@@ -190,7 +308,7 @@ async def run_generate_response(state: AgentState, runtime: AgentRuntime) -> dic
     llm_degraded = False
     answer_text = ""
     tool_calls.append("llm.complete")
-    llm_timeout = 20.0 if runtime.node_timeout_seconds >= 5.0 else runtime.node_timeout_seconds
+    llm_timeout = 35.0 if runtime.node_timeout_seconds >= 5.0 else runtime.node_timeout_seconds
     try:
         llm_resp = await asyncio.wait_for(
             runtime.llm_client.complete(

@@ -21,6 +21,7 @@ dependencies = [
     "pydantic==2.14.4",
     "pydantic-settings==2.16.3",
     "pypdf==7.2.0",
+    "pyyaml==6.0.4",
     "python-docx==1.2.0",
     "python-multipart==0.0.34",
     "sentence-transformers==6.3.0",

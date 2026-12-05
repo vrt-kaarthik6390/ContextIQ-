@@ -29,8 +29,13 @@ _DATASET_RE = re.compile(
     re.I,
 )
 _ANALYTICS_RE = re.compile(
-    r"^(how\s+many|count\s+the|calculate|compute|show\s+me\s+the\s+top|"
-    r"what\s+was\s+(?:our|total|the)\s+.*\b(last\s+month|last\s+quarter|by\s+month|per\s+day)\b)",
+    r"^(?:how\s+many|count\b|calculate\b|compute\b|sum\b|find\b|show\b|which\s+\d+|"
+    r"what\s+(?:is|was|were|are)\s+(?:the\s+)?(?:total|sum|average|avg|mean|min|minimum|"
+    r"max|maximum|top\s+\d+|overall|number\s+of|count\s+of))|"
+    r"\b(?:per\s+month|per\s+day|by\s+month|by\s+segment|by\s+country|by\s+category|"
+    r"by\s+status|in\s+q[1-4]\s+\d{4}|in\s+(?:january|february|march|april|may|june|july|"
+    r"august|september|october|november|december)\s+\d{4}|"
+    r"last\s+(?:month|quarter|week|year))\b",
     re.I,
 )
 _DEFINITION_RE = re.compile(

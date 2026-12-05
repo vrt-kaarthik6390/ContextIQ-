@@ -113,20 +113,17 @@ async def test_agent_routing_conflicts_abstention_and_sessions() -> None:
             assert b_abs["status"] == "abstained"
             assert b_abs["decision"] == "abstain"
 
-            # 4. Analytics query routes through Phase 8 SQL stubs cleanly
+            # 4. Analytics query routes cleanly through Phase 8 SQL pipeline
             r_sql = await client.post(
                 "/api/v1/chat",
-                json={"question": "How many orders happened last quarter?"},
+                json={"question": "How many orders happened last quarter?", "dialect": "postgres"},
             )
             assert r_sql.status_code == 200
             b_sql = r_sql.json()
             created_sessions.append(b_sql["session_id"])
             assert b_sql["intent"] == "analytics_query"
             assert b_sql["decision"] == "needs_sql"
-            assert "NOT IMPLEMENTED YET" in (b_sql["sql"] or "")
-            assert any(
-                t["node"] == "generate_sql" and t["status"] == "stub" for t in b_sql["trace"]
-            )
+            assert any(t["node"] == "generate_sql" for t in b_sql["trace"])
 
             # 5. Multi-turn persistence + session retrieval
             sid = b_def["session_id"]

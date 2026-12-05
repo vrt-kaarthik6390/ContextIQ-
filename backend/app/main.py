@@ -89,7 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         embedding_client = create_embedding_client(app_settings, force_fake=use_fake_clients)
         if not use_fake_clients and app_settings.EMBEDDING_PROVIDER == "local":
             try:
-                await embedding_client.embed(["warmup"])
+                await embedding_client.embed_texts(["warmup"])
             except Exception as exc:
                 logger.warning("embedding_warmup_failed", reason=str(exc))
         vector_store = ChromaVectorStore(

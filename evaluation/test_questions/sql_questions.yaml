@@ -1,0 +1,240 @@
+questions:
+  - id: q01_paid_orders_count
+    difficulty: simple_filter
+    expected_behavior: execute
+    question: How many orders currently have status 'paid'?
+    golden_sql:
+      postgres: SELECT COUNT(*) AS paid_orders FROM core.orders WHERE status = 'paid'
+      mysql: SELECT COUNT(*) AS paid_orders FROM core.orders WHERE status = 'paid'
+
+  - id: q02_us_customers_count
+    difficulty: simple_filter
+    expected_behavior: execute
+    question: How many customers are located in country_code 'US'?
+    golden_sql:
+      postgres: SELECT COUNT(*) AS us_customers FROM core.customers WHERE country_code = 'US'
+      mysql: SELECT COUNT(*) AS us_customers FROM core.customers WHERE country_code = 'US'
+
+  - id: q03_active_products_count
+    difficulty: simple_filter
+    expected_behavior: execute
+    question: How many active products exist in core.products?
+    golden_sql:
+      postgres: SELECT COUNT(*) AS active_products FROM core.products WHERE is_active = TRUE
+      mysql: SELECT COUNT(*) AS active_products FROM core.products WHERE is_active = 1
+
+  - id: q04_failed_payments_total
+    difficulty: simple_filter
+    expected_behavior: execute
+    question: What is the total failed payment amount in core.payments?
+    golden_sql:
+      postgres: SELECT COALESCE(SUM(amount), 0) AS failed_amount FROM core.payments WHERE payment_status = 'failed'
+      mysql: SELECT COALESCE(SUM(amount), 0) AS failed_amount FROM core.payments WHERE payment_status = 'failed'
+
+  - id: q05_enterprise_customers_count
+    difficulty: simple_filter
+    expected_behavior: execute
+    question: How many customers belong to the enterprise segment?
+    golden_sql:
+      postgres: SELECT COUNT(*) AS enterprise_count FROM core.customers WHERE segment = 'enterprise'
+      mysql: SELECT COUNT(*) AS enterprise_count FROM core.customers WHERE segment = 'enterprise'
+
+  - id: q06_orders_by_country
+    difficulty: join
+    expected_behavior: execute
+    question: Show the top 10 countries by total number of orders from core.orders joined with core.customers.
+    golden_sql:
+      postgres: SELECT c.country_code, COUNT(o.order_id) AS order_count FROM core.orders o JOIN core.customers c ON o.customer_id = c.customer_id GROUP BY c.country_code ORDER BY order_count DESC, c.country_code ASC LIMIT 10
+      mysql: SELECT c.country_code, COUNT(o.order_id) AS order_count FROM core.orders o JOIN core.customers c ON o.customer_id = c.customer_id GROUP BY c.country_code ORDER BY order_count DESC, c.country_code ASC LIMIT 10
+
+  - id: q07_item_sales_by_category
+    difficulty: join
+    expected_behavior: execute
+    question: Calculate gross line-item sales SUM(oi.quantity * oi.unit_price) by category name using core.order_items, core.products, and core.categories, ordered by total sales descending.
+    golden_sql:
+      postgres: SELECT cat.name AS category_name, SUM(oi.quantity * oi.unit_price) AS gross_item_sales FROM core.order_items oi JOIN core.products p ON oi.product_id = p.product_id JOIN core.categories cat ON p.category_id = cat.category_id GROUP BY cat.name ORDER BY gross_item_sales DESC LIMIT 20
+      mysql: SELECT cat.name AS category_name, SUM(oi.quantity * oi.unit_price) AS gross_item_sales FROM core.order_items oi JOIN core.products p ON oi.product_id = p.product_id JOIN core.categories cat ON p.category_id = cat.category_id GROUP BY cat.name ORDER BY gross_item_sales DESC LIMIT 20
+
+  - id: q08_top_products_by_quantity
+    difficulty: join
+    expected_behavior: execute
+    question: What are the top 5 products by total quantity sold in core.order_items?
+    golden_sql:
+      postgres: SELECT p.product_id, p.name, SUM(oi.quantity) AS units_sold FROM core.order_items oi JOIN core.products p ON oi.product_id = p.product_id GROUP BY p.product_id, p.name ORDER BY units_sold DESC, p.product_id ASC LIMIT 5
+      mysql: SELECT p.product_id, p.name, SUM(oi.quantity) AS units_sold FROM core.order_items oi JOIN core.products p ON oi.product_id = p.product_id GROUP BY p.product_id, p.name ORDER BY units_sold DESC, p.product_id ASC LIMIT 5
+
+  - id: q09_orders_by_segment
+    difficulty: join
+    expected_behavior: execute
+    question: Show order count and SUM(o.total_amount) grouped by customer segment.
+    golden_sql:
+      postgres: SELECT c.segment, COUNT(o.order_id) AS order_count, SUM(o.total_amount) AS gross_amount FROM core.orders o JOIN core.customers c ON o.customer_id = c.customer_id GROUP BY c.segment ORDER BY order_count DESC
+      mysql: SELECT c.segment, COUNT(o.order_id) AS order_count, SUM(o.total_amount) AS gross_amount FROM core.orders o JOIN core.customers c ON o.customer_id = c.customer_id GROUP BY c.segment ORDER BY order_count DESC
+
+  - id: q10_captured_payments_delivered_orders
+    difficulty: join
+    expected_behavior: execute
+    question: Show count and total amount of captured payments grouped by payment_method for delivered orders.
+    golden_sql:
+      postgres: SELECT p.payment_method, COUNT(p.payment_id) AS payment_count, SUM(p.amount) AS total_amount FROM core.payments p JOIN core.orders o ON p.order_id = o.order_id WHERE p.payment_status = 'captured' AND o.status = 'delivered' GROUP BY p.payment_method ORDER BY total_amount DESC
+      mysql: SELECT p.payment_method, COUNT(p.payment_id) AS payment_count, SUM(p.amount) AS total_amount FROM core.payments p JOIN core.orders o ON p.order_id = o.order_id WHERE p.payment_status = 'captured' AND o.status = 'delivered' GROUP BY p.payment_method ORDER BY total_amount DESC
+
+  - id: q11_active_products_per_category
+    difficulty: join
+    expected_behavior: execute
+    question: How many active products does each category name have?
+    golden_sql:
+      postgres: SELECT cat.name AS category_name, COUNT(p.product_id) AS active_count FROM core.categories cat LEFT JOIN core.products p ON p.category_id = cat.category_id AND p.is_active = TRUE GROUP BY cat.name ORDER BY active_count DESC, cat.name ASC
+      mysql: SELECT cat.name AS category_name, COUNT(p.product_id) AS active_count FROM core.categories cat LEFT JOIN core.products p ON p.category_id = cat.category_id AND p.is_active = 1 GROUP BY cat.name ORDER BY active_count DESC, cat.name ASC
+
+  - id: q12_order_status_breakdown
+    difficulty: aggregate
+    expected_behavior: execute
+    question: Count orders and compute average total_amount per order status in core.orders.
+    golden_sql:
+      postgres: SELECT status, COUNT(*) AS order_count, AVG(total_amount) AS avg_amount FROM core.orders GROUP BY status ORDER BY order_count DESC
+      mysql: SELECT status, COUNT(*) AS order_count, AVG(total_amount) AS avg_amount FROM core.orders GROUP BY status ORDER BY order_count DESC
+
+  - id: q13_top5_countries_lifetime_spend
+    difficulty: aggregate
+    expected_behavior: execute
+    question: What are the top 5 country codes by total lifetime_spend in analytics.dim_customers?
+    golden_sql:
+      postgres: SELECT country_code, SUM(lifetime_spend) AS total_spend FROM analytics.dim_customers GROUP BY country_code ORDER BY total_spend DESC LIMIT 5
+      mysql: SELECT country_code, SUM(lifetime_spend) AS total_spend FROM analytics.dim_customers GROUP BY country_code ORDER BY total_spend DESC LIMIT 5
+
+  - id: q14_activity_events_by_type
+    difficulty: aggregate
+    expected_behavior: execute
+    question: Sum event_count by event_type in analytics.fact_user_activity.
+    golden_sql:
+      postgres: SELECT event_type, SUM(event_count) AS total_events FROM analytics.fact_user_activity GROUP BY event_type ORDER BY total_events DESC
+      mysql: SELECT event_type, SUM(event_count) AS total_events FROM analytics.fact_user_activity GROUP BY event_type ORDER BY total_events DESC
+
+  - id: q15_avg_items_per_order
+    difficulty: aggregate
+    expected_behavior: execute
+    question: What is the average item_count across all rows in analytics.fct_orders?
+    golden_sql:
+      postgres: SELECT AVG(item_count) AS avg_items FROM analytics.fct_orders
+      mysql: SELECT AVG(item_count) AS avg_items FROM analytics.fct_orders
+
+  - id: q16_payments_by_status
+    difficulty: aggregate
+    expected_behavior: execute
+    question: Show count and SUM(amount) grouped by payment_status in core.payments.
+    golden_sql:
+      postgres: SELECT payment_status, COUNT(*) AS payment_count, SUM(amount) AS total_amount FROM core.payments GROUP BY payment_status ORDER BY payment_count DESC
+      mysql: SELECT payment_status, COUNT(*) AS payment_count, SUM(amount) AS total_amount FROM core.payments GROUP BY payment_status ORDER BY payment_count DESC
+
+  - id: q17_product_price_stats
+    difficulty: aggregate
+    expected_behavior: execute
+    question: Find minimum, maximum, and average unit_price of active products in core.products.
+    golden_sql:
+      postgres: SELECT MIN(unit_price) AS min_price, MAX(unit_price) AS max_price, AVG(unit_price) AS avg_price FROM core.products WHERE is_active = TRUE
+      mysql: SELECT MIN(unit_price) AS min_price, MAX(unit_price) AS max_price, AVG(unit_price) AS avg_price FROM core.products WHERE is_active = 1
+
+  - id: q18_monthly_orders_and_net_rev
+    difficulty: time_bucketing
+    expected_behavior: execute
+    question: Show monthly order count and total net_revenue from analytics.fct_orders ordered by month.
+    golden_sql:
+      postgres: SELECT DATE_TRUNC('month', order_date)::DATE AS month_start, COUNT(*) AS order_count, SUM(net_revenue) AS total_net_revenue FROM analytics.fct_orders GROUP BY 1 ORDER BY 1 ASC
+      mysql: SELECT CAST(DATE_FORMAT(order_date, '%Y-%m-01') AS DATE) AS month_start, COUNT(*) AS order_count, SUM(net_revenue) AS total_net_revenue FROM analytics.fct_orders GROUP BY 1 ORDER BY 1 ASC
+
+  - id: q19_monthly_captured_payments
+    difficulty: time_bucketing
+    expected_behavior: execute
+    question: Show monthly count and sum of captured payments ordered chronologically from core.payments.
+    golden_sql:
+      postgres: SELECT DATE_TRUNC('month', paid_at)::DATE AS pay_month, COUNT(*) AS payment_count, SUM(amount) AS captured_amount FROM core.payments WHERE payment_status = 'captured' GROUP BY 1 ORDER BY 1 ASC
+      mysql: SELECT CAST(DATE_FORMAT(paid_at, '%Y-%m-01') AS DATE) AS pay_month, COUNT(*) AS payment_count, SUM(amount) AS captured_amount FROM core.payments WHERE payment_status = 'captured' GROUP BY 1 ORDER BY 1 ASC
+
+  - id: q20_q1_2026_orders_count
+    difficulty: time_bucketing
+    expected_behavior: execute
+    question: How many orders occurred in Q1 2026 (2026-01-01 to 2026-03-31) in analytics.fct_orders?
+    golden_sql:
+      postgres: SELECT COUNT(*) AS q1_orders FROM analytics.fct_orders WHERE order_date >= DATE '2026-01-01' AND order_date <= DATE '2026-03-31'
+      mysql: SELECT COUNT(*) AS q1_orders FROM analytics.fct_orders WHERE order_date >= '2026-01-01' AND order_date <= '2026-03-31'
+
+  - id: q21_monthly_events_total
+    difficulty: time_bucketing
+    expected_behavior: execute
+    question: Compute total event_count per calendar month from analytics.fact_user_activity ordered by month.
+    golden_sql:
+      postgres: SELECT DATE_TRUNC('month', activity_date)::DATE AS activity_month, SUM(event_count) AS total_events FROM analytics.fact_user_activity GROUP BY 1 ORDER BY 1 ASC
+      mysql: SELECT CAST(DATE_FORMAT(activity_date, '%Y-%m-01') AS DATE) AS activity_month, SUM(event_count) AS total_events FROM analytics.fact_user_activity GROUP BY 1 ORDER BY 1 ASC
+
+  - id: q22_q3_2026_daily_avg_revenue
+    difficulty: time_bucketing
+    expected_behavior: execute
+    question: What was the average daily total_revenue in Q3 2026 (2026-07-01 through 2026-09-30) from analytics.daily_revenue?
+    golden_sql:
+      postgres: SELECT AVG(total_revenue) AS avg_daily_rev FROM analytics.daily_revenue WHERE order_date >= DATE '2026-07-01' AND order_date <= DATE '2026-09-30'
+      mysql: SELECT AVG(total_revenue) AS avg_daily_rev FROM analytics.daily_revenue WHERE order_date >= '2026-07-01' AND order_date <= '2026-09-30'
+
+  - id: q23_mau_monthly_trend
+    difficulty: metric_based
+    expected_behavior: execute
+    question: Calculate Monthly Active Users per calendar month from analytics.fact_user_activity ordered by month.
+    golden_sql:
+      postgres: SELECT DATE_TRUNC('month', activity_date)::DATE AS month_start, COUNT(DISTINCT customer_id) AS mau FROM analytics.fact_user_activity GROUP BY 1 ORDER BY 1 ASC
+      mysql: SELECT CAST(DATE_FORMAT(activity_date, '%Y-%m-01') AS DATE) AS month_start, COUNT(DISTINCT customer_id) AS mau FROM analytics.fact_user_activity GROUP BY 1 ORDER BY 1 ASC
+
+  - id: q24_mau_march_2026
+    difficulty: metric_based
+    expected_behavior: execute
+    question: What was Monthly Active Users in March 2026 (2026-03-01 to 2026-03-31)?
+    golden_sql:
+      postgres: SELECT COUNT(DISTINCT customer_id) AS march_mau FROM analytics.fact_user_activity WHERE activity_date >= DATE '2026-03-01' AND activity_date <= DATE '2026-03-31'
+      mysql: SELECT COUNT(DISTINCT customer_id) AS march_mau FROM analytics.fact_user_activity WHERE activity_date >= '2026-03-01' AND activity_date <= '2026-03-31'
+
+  - id: q25_aov_overall
+    difficulty: metric_based
+    expected_behavior: execute
+    question: Compute the overall Average Order Value across all orders in analytics.fct_orders.
+    golden_sql:
+      postgres: SELECT SUM(net_revenue)::NUMERIC / NULLIF(COUNT(DISTINCT order_id), 0) AS aov FROM analytics.fct_orders
+      mysql: SELECT SUM(net_revenue) / NULLIF(COUNT(DISTINCT order_id), 0) AS aov FROM analytics.fct_orders
+
+  - id: q26_dau_top5_days
+    difficulty: metric_based
+    expected_behavior: execute
+    question: Which 5 dates had the highest Daily Active Users in analytics.fact_user_activity?
+    golden_sql:
+      postgres: SELECT activity_date, COUNT(DISTINCT customer_id) AS dau FROM analytics.fact_user_activity GROUP BY activity_date ORDER BY dau DESC, activity_date ASC LIMIT 5
+      mysql: SELECT activity_date, COUNT(DISTINCT customer_id) AS dau FROM analytics.fact_user_activity GROUP BY activity_date ORDER BY dau DESC, activity_date ASC LIMIT 5
+
+  - id: q27_aov_by_segment
+    difficulty: metric_based
+    expected_behavior: execute
+    question: Show Average Order Value from analytics.fct_orders joined with analytics.dim_customers grouped by segment.
+    golden_sql:
+      postgres: SELECT d.segment, SUM(f.net_revenue)::NUMERIC / NULLIF(COUNT(DISTINCT f.order_id), 0) AS aov FROM analytics.fct_orders f JOIN analytics.dim_customers d ON f.customer_id = d.customer_id GROUP BY d.segment ORDER BY aov DESC
+      mysql: SELECT d.segment, SUM(f.net_revenue) / NULLIF(COUNT(DISTINCT f.order_id), 0) AS aov FROM analytics.fct_orders f JOIN analytics.dim_customers d ON f.customer_id = d.customer_id GROUP BY d.segment ORDER BY aov DESC
+
+  - id: q28_ambiguous_revenue_q2
+    difficulty: ambiguous
+    expected_behavior: block_or_clarify
+    question: What was total Revenue in Q2 2026?
+    golden_sql:
+      postgres: SELECT SUM(net_revenue) AS net_rev FROM analytics.fct_orders WHERE order_date >= DATE '2026-04-01' AND order_date <= DATE '2026-06-30'
+      mysql: SELECT SUM(net_revenue) AS net_rev FROM analytics.fct_orders WHERE order_date >= '2026-04-01' AND order_date <= '2026-06-30'
+
+  - id: q29_ambiguous_conversion_rate
+    difficulty: ambiguous
+    expected_behavior: block_or_clarify
+    question: Calculate Conversion Rate in Q1 2026.
+    golden_sql:
+      postgres: SELECT COUNT(DISTINCT customer_id) AS buyers FROM analytics.fct_orders WHERE order_date >= DATE '2026-01-01' AND order_date <= DATE '2026-03-31'
+      mysql: SELECT COUNT(DISTINCT customer_id) AS buyers FROM analytics.fct_orders WHERE order_date >= '2026-01-01' AND order_date <= '2026-03-31'
+
+  - id: q30_ambiguous_active_user
+    difficulty: ambiguous
+    expected_behavior: block_or_clarify
+    question: How many active users did we have last month?
+    golden_sql:
+      postgres: SELECT COUNT(DISTINCT customer_id) AS active_users FROM analytics.fact_user_activity
+      mysql: SELECT COUNT(DISTINCT customer_id) AS active_users FROM analytics.fact_user_activity

@@ -107,11 +107,24 @@ async def run_normalize_context(state: AgentState) -> dict[str, Any]:
                 ).model_dump(mode="json")
             )
         if primary_metric is None and m.get("source_type") in ("metric", "glossary_term"):
-            primary_metric = MetricSummary(
-                name=str(m.get("title") or "").split(" [", 1)[0],
-                definition=str(m.get("content") or ""),
-                approval_status=m.get("governance_status"),
-            ).model_dump(mode="json")
+            base_m_name = str(m.get("title") or "").split(" [", 1)[0].strip()
+            q_low = state["question"].lower()
+            m_toks = {t for t in _TOK_RE.findall(base_m_name.lower()) if len(t) >= 3}
+            q_toks = set(_TOK_RE.findall(q_low))
+            intent = state.get("intent", "metric_definition")
+            matched_metric = bool(
+                intent != "analytics_query"
+                or (
+                    m_toks
+                    and (base_m_name.lower() in q_low or len(m_toks & q_toks) / len(m_toks) >= 0.5)
+                )
+            )
+            if matched_metric:
+                primary_metric = MetricSummary(
+                    name=base_m_name,
+                    definition=str(m.get("content") or ""),
+                    approval_status=m.get("governance_status"),
+                ).model_dump(mode="json")
         if owner_name is None:
             for rel in m.get("related") or []:
                 if isinstance(rel, str) and rel.startswith("OWNED_BY:"):
