@@ -34,6 +34,8 @@ from app.governance.service import (
     GovernanceService,
     InvalidStatusTransitionError,
 )
+from app.observability.audit import record_audit_event
+from app.security.auth import AuthenticatedUser, require_roles
 
 router = APIRouter(prefix="/governance", tags=["governance"])
 
@@ -53,6 +55,7 @@ def _get_service(request: Request) -> GovernanceService:
 async def list_owners(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
 ) -> list[OwnerResponse]:
     """List governance owners and stewards."""
     return await _get_service(request).list_owners(session)
@@ -63,6 +66,7 @@ async def create_or_update_owner(
     payload: OwnerCreate,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
 ) -> OwnerResponse:
     """Create or update an owner team or steward."""
     return await _get_service(request).upsert_owner(session, payload)
@@ -73,6 +77,7 @@ async def create_or_update_owner(
 async def list_glossary_terms(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
     q: str | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
 ) -> list[GlossaryTermResponse]:
@@ -85,6 +90,7 @@ async def create_glossary_term(
     payload: GlossaryTermCreate,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
 ) -> GlossaryTermResponse:
     """Create a governed business glossary term."""
     try:
@@ -102,6 +108,7 @@ async def update_glossary_term(
     payload: GlossaryTermUpdate,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
 ) -> GlossaryTermResponse:
     """Update a glossary term locally without being clobbered by future catalog imports."""
     try:
@@ -116,7 +123,17 @@ async def transition_glossary_term_status(
     payload: StatusTransitionRequest,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
 ) -> GlossaryTermResponse:
+    await record_audit_event(
+        request.app.state.db_session_factory,
+        actor=user.username,
+        role=user.role,
+        action="governance_transition",
+        resource=f"glossary:{term_id}",
+        outcome="allowed",
+        details={"target_status": getattr(payload, "target_status", None)},
+    )
     """Transition a glossary term status and record approval history."""
     try:
         return await _get_service(request).transition_glossary_status(session, term_id, payload)
@@ -134,6 +151,7 @@ async def get_glossary_history(
     term_id: UUID,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
 ) -> list[ApprovalHistoryResponse]:
     """List approval state history for a glossary term."""
     return await _get_service(request).list_approval_history(session, "glossary_term", term_id)
@@ -144,6 +162,7 @@ async def get_glossary_history(
 async def list_metrics(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
     q: str | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
     domain: str | None = Query(default=None),
@@ -159,6 +178,7 @@ async def create_metric(
     payload: MetricCreate,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
 ) -> MetricResponse:
     """Create a governed business metric with source lineage and glossary links."""
     try:
@@ -175,6 +195,7 @@ async def get_metric(
     metric_id: UUID,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
 ) -> MetricResponse:
     """Retrieve a governed metric by UUID."""
     try:
@@ -189,6 +210,7 @@ async def update_metric(
     payload: MetricUpdate,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
 ) -> MetricResponse:
     """Update a governed metric locally."""
     try:
@@ -203,7 +225,17 @@ async def transition_metric_status(
     payload: StatusTransitionRequest,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
 ) -> MetricResponse:
+    await record_audit_event(
+        request.app.state.db_session_factory,
+        actor=user.username,
+        role=user.role,
+        action="governance_transition",
+        resource=f"metric:{metric_id}",
+        outcome="allowed",
+        details={"target_status": getattr(payload, "target_status", None)},
+    )
     """Transition metric approval status (rejects approval without owner or sources)."""
     try:
         return await _get_service(request).transition_metric_status(session, metric_id, payload)
@@ -221,6 +253,7 @@ async def get_metric_history(
     metric_id: UUID,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
 ) -> list[ApprovalHistoryResponse]:
     """List approval history for a metric."""
     return await _get_service(request).list_approval_history(session, "metric", metric_id)
@@ -231,6 +264,7 @@ async def get_metric_history(
 async def list_policies(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
 ) -> list[PolicyResponse]:
     """List data sensitivity and governance policies."""
     return await _get_service(request).list_policies(session)
@@ -241,6 +275,7 @@ async def create_or_update_policy(
     payload: PolicyCreate,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
 ) -> PolicyResponse:
     """Create or update a sensitivity policy and link GOVERNED_BY edges."""
     return await _get_service(request).upsert_policy(session, payload)
@@ -251,6 +286,7 @@ async def create_or_update_policy(
 async def list_conflicts(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
     status_filter: str | None = Query(default=None, alias="status"),
     conflict_type: str | None = Query(default=None),
 ) -> list[ConflictResponse]:
@@ -264,6 +300,7 @@ async def list_conflicts(
 async def detect_conflicts(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
 ) -> list[ConflictResponse]:
     """Trigger deterministic conflict detection across all governed context."""
     return await _get_service(request).scan_conflicts(session)
@@ -275,7 +312,16 @@ async def resolve_conflict(
     payload: ConflictResolveRequest,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
 ) -> ConflictResponse:
+    await record_audit_event(
+        request.app.state.db_session_factory,
+        actor=user.username,
+        role=user.role,
+        action="conflict_resolved",
+        resource=f"conflict:{conflict_id}",
+        outcome="allowed",
+    )
     """Resolve or accept a governance conflict."""
     try:
         return await _get_service(request).resolve_conflict(session, conflict_id, payload)
@@ -289,6 +335,7 @@ async def validate_context_endpoint(
     payload: ValidateContextRequest,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
 ) -> GovernanceReport:
     """Validate context authority, warnings, conflicts, and PII policies deterministically."""
     return await _get_service(request).validate_entities(
@@ -300,6 +347,7 @@ async def validate_context_endpoint(
 async def import_from_catalog(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
     payload: Annotated[CatalogImportRequest | None, Body()] = None,
 ) -> CatalogImportResponse:
     """Import glossary terms, owners, and PII tags without clobbering local edits."""

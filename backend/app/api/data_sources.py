@@ -19,6 +19,9 @@ from app.database.connection.models import DataSource
 from app.database.connection.secrets import SecretsError
 from app.database.discovery.scanner import ScanResult, SchemaScanner
 from app.db.session import get_db_session
+from app.observability.audit import record_audit_event
+from app.security.auth import AuthenticatedUser, require_roles
+from app.security.permissions import resolve_user_source_access
 
 logger = structlog.get_logger("contextiq.data_sources")
 router = APIRouter(prefix="/data-sources", tags=["data-sources"])
@@ -93,6 +96,7 @@ async def create_data_source(
     payload: DataSourceCreate,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
 ) -> DataSourceResponse:
     """Validate dialect, encrypt password at rest, and persist a new data source."""
     manager = _get_manager(request)
@@ -133,6 +137,15 @@ async def create_data_source(
     session.add(ds)
     await session.commit()
     await session.refresh(ds)
+    await record_audit_event(
+        request.app.state.db_session_factory,
+        actor=user.username,
+        role=user.role,
+        action="data_source_created",
+        resource=f"data_source:{ds.name}",
+        outcome="allowed",
+        details={"dialect": ds.dialect},
+    )
     logger.info("data_source_created", data_source_id=str(ds.id), name=ds.name, dialect=ds.dialect)
     return DataSourceResponse.model_validate(ds)
 
@@ -140,7 +153,9 @@ async def create_data_source(
 @router.get("", response_model=list[DataSourceResponse], summary="List registered data sources")
 async def list_data_sources(
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
 ) -> list[DataSourceResponse]:
+    _ = user
     """List all registered data sources without credentials."""
     rows = (await session.scalars(select(DataSource).order_by(DataSource.created_at))).all()
     return [DataSourceResponse.model_validate(row) for row in rows]
@@ -154,7 +169,9 @@ async def list_data_sources(
 async def get_data_source(
     data_source_id: UUID,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
 ) -> DataSourceResponse:
+    _ = user
     """Return metadata for a single data source without credentials."""
     ds = await _get_data_source_or_404(data_source_id, session)
     return DataSourceResponse.model_validate(ds)
@@ -169,14 +186,24 @@ async def delete_data_source(
     data_source_id: UUID,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
 ) -> Response:
     """Evict pooled connections, clear cached scan, and delete a data source."""
     ds = await _get_data_source_or_404(data_source_id, session)
     manager = _get_manager(request)
     await manager.evict(data_source_id)
     _get_scan_cache(request).pop(data_source_id, None)
+    ds_name = ds.name
     await session.delete(ds)
     await session.commit()
+    await record_audit_event(
+        request.app.state.db_session_factory,
+        actor=user.username,
+        role=user.role,
+        action="data_source_deleted",
+        resource=f"data_source:{ds_name}",
+        outcome="allowed",
+    )
     logger.info("data_source_deleted", data_source_id=str(data_source_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -190,7 +217,9 @@ async def test_data_source(
     data_source_id: UUID,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
 ) -> ConnectionTestResult:
+    _ = user
     """Verify connection to the external data source."""
     ds = await _get_data_source_or_404(data_source_id, session)
     manager = _get_manager(request)
@@ -228,8 +257,10 @@ async def scan_data_source(
     data_source_id: UUID,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
     body: ScanRequest | None = None,
 ) -> ScanResult:
+    _ = user
     """Execute a metadata discovery scan and store the result in memory."""
     ds = await _get_data_source_or_404(data_source_id, session)
     manager = _get_manager(request)
@@ -277,13 +308,14 @@ async def list_data_source_tables(
     data_source_id: UUID,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
     schema: str | None = Query(default=None),
 ) -> list[TableInfo]:
-    """Return discovered tables from scan cache or live adapter discovery."""
+    """Return discovered tables filtered through user access permissions."""
     ds = await _get_data_source_or_404(data_source_id, session)
     cached_scan = _get_scan_cache(request).get(ds.id)
     if cached_scan is not None:
-        return [
+        tables = [
             TableInfo(
                 schema_name=t.schema_name,
                 name=t.table_name,
@@ -294,16 +326,30 @@ async def list_data_source_tables(
             for t in cached_scan.tables
             if schema is None or t.schema_name == schema
         ]
+    else:
+        manager = _get_manager(request)
+        try:
+            adapter = await manager.get_adapter(ds)
+            tables = await adapter.discover_tables(schema=schema)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Failed to list tables for {ds.dialect} data source '{ds.name}'",
+            ) from exc
 
-    manager = _get_manager(request)
-    try:
-        adapter = await manager.get_adapter(ds)
-        return await adapter.discover_tables(schema=schema)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to list tables for {ds.dialect} data source '{ds.name}'",
-        ) from exc
+    if user.role == "admin":
+        return tables
+
+    disc = {f"{t.schema_name}.{t.name}".lower(): ["*"] for t in tables}
+    access = await resolve_user_source_access(
+        session,
+        username=user.username,
+        role=user.role,
+        discovered_schema=disc,
+        data_source_id=ds.id,
+        settings=request.app.state.settings,
+    )
+    return [t for t in tables if f"{t.schema_name}.{t.name}".lower() in access.allowed_tables]
 
 
 @router.get(
@@ -317,9 +363,33 @@ async def get_data_source_table_schema(
     table: str,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
 ) -> TableSchema:
-    """Return detailed TableSchema from scan cache or live adapter inspection."""
+    """Return detailed TableSchema from scan cache or live adapter inspection (RBAC checked)."""
     ds = await _get_data_source_or_404(data_source_id, session)
+    if user.role != "admin":
+        fqn = f"{schema}.{table}".lower()
+        access = await resolve_user_source_access(
+            session,
+            username=user.username,
+            role=user.role,
+            discovered_schema={fqn: ["*"]},
+            data_source_id=ds.id,
+            settings=request.app.state.settings,
+        )
+        if fqn not in access.allowed_tables:
+            await record_audit_event(
+                request.app.state.db_session_factory,
+                actor=user.username,
+                role=user.role,
+                action="permission_denied",
+                resource=f"table:{fqn}",
+                outcome="denied",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Role '{user.role}' cannot inspect table '{fqn}'.",
+            )
     cached_scan = _get_scan_cache(request).get(ds.id)
     if cached_scan is not None:
         for item in cached_scan.tables:

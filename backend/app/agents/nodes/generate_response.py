@@ -1,16 +1,18 @@
-"""Grounded response generation node with strict citation check and graceful degradation."""
+"""Evidence-grounded response synthesis with deterministic confidence & claim mapping."""
 
 from __future__ import annotations
 
 import asyncio
 import time
+import uuid
 from typing import Any
 
 from app.agents.nodes.common import build_trace_entry
 from app.agents.runtime import AgentRuntime
-from app.agents.security import verify_response_citations, wrap_evidence_block
-from app.agents.state import AgentResponse, AgentState, ResponseStatus
+from app.agents.security import extract_and_verify_claims, wrap_evidence_block
+from app.agents.state import AgentResponse, AgentState, ClaimAttribution
 from app.database.execution.query_runner import summarize_result_for_llm
+from app.governance.confidence import ConfidenceWeights, compute_confidence
 from app.llm.base import LLMMessage
 from app.llm.exceptions import LLMError, LLMQuotaExceeded
 from app.llm.middleware import get_active_budget
@@ -65,9 +67,15 @@ def _deterministic_evidence_summary(
     return summary.strip()
 
 
+def _stale_source_count(sources: list[dict[str, Any]], sql_stale_warnings: list[str]) -> int:
+    stale_sources = sum(1 for s in sources if str(s.get("freshness") or "").lower() == "stale")
+    return max(stale_sources, len(sql_stale_warnings))
+
+
 async def run_generate_response(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]:
-    """Generate final AgentResponse strictly grounded in assembled evidence."""
+    """Generate final AgentResponse with deterministic confidence & claim-to-evidence links."""
     started = time.perf_counter()
+    response_id = str(uuid.uuid4())
     trace = list(state.get("trace") or [])
     errors = list(state.get("errors") or [])
     decision = state.get("decision", "answer")
@@ -82,16 +90,50 @@ async def run_generate_response(state: AgentState, runtime: AgentRuntime) -> dic
         *errors,
     ]
     tool_calls: list[str] = []
+    weights = ConfidenceWeights.from_settings(runtime.settings)
+    valid_source_ids = {str(s["source_id"]) for s in sources}
+
+    # Explicit permission denial short-circuit (zero schema or table-detail leakage)
+    permission_denied_reason = state.get("permission_denied_reason")
+    if permission_denied_reason:
+        assessment = compute_confidence(
+            decision="abstain",
+            sources=[],
+            conflicts=[],
+            weights=weights,
+        )
+        resp = AgentResponse(
+            response_id=response_id,
+            answer=str(permission_denied_reason),
+            status="abstained",
+            confidence=assessment.score,
+            confidence_breakdown=assessment.model_dump(mode="json"),
+            warnings=list(dict.fromkeys([str(permission_denied_reason), *warnings])),
+        )
+        trace.append(build_trace_entry("generate_response", started, tool_calls=["access_denied"]))
+        return {
+            "response": resp.model_dump(mode="json"),
+            "trace": trace,
+            "step_count": int(state.get("step_count", 0)) + 1,
+        }
 
     if decision == "clarify":
         clar_q = (
             state.get("clarification_question")
             or "Could you clarify which metric, dataset, lineage path, or policy you need?"
         )
+        assessment = compute_confidence(
+            decision="clarify",
+            sources=[],
+            conflicts=conflicts,
+            weights=weights,
+        )
         resp = AgentResponse(
+            response_id=response_id,
             answer=clar_q,
             status="abstained",
-            confidence=None,
+            confidence=assessment.score,
+            confidence_breakdown=assessment.model_dump(mode="json"),
             warnings=["Insufficient specificity; clarification requested.", *warnings],
         )
         trace.append(build_trace_entry("generate_response", started, tool_calls=["clarify"]))
@@ -106,13 +148,21 @@ async def run_generate_response(state: AgentState, runtime: AgentRuntime) -> dic
             "reason",
             "Insufficient verified evidence to answer reliably.",
         )
+        assessment = compute_confidence(
+            decision="abstain",
+            sources=[],
+            conflicts=conflicts,
+            weights=weights,
+        )
         resp = AgentResponse(
+            response_id=response_id,
             answer=(
                 f"I cannot answer this reliably from verified enterprise context. {reason} "
                 "Please sync the relevant data source, catalog, or document first."
             ),
             status="abstained",
-            confidence=None,
+            confidence=assessment.score,
+            confidence_breakdown=assessment.model_dump(mode="json"),
             warnings=[reason, *warnings],
         )
         trace.append(build_trace_entry("generate_response", started, tool_calls=["abstain"]))
@@ -130,9 +180,9 @@ async def run_generate_response(state: AgentState, runtime: AgentRuntime) -> dic
         blocked_status = state.get("sql_blocked_status")
         repair_errs = list(state.get("sql_repair_feedback") or [])
         assumptions = list(state.get("sql_assumptions") or [])
+        stale_warnings = [str(sw) for sw in (sql_ctx.get("stale_warnings") or [])]
 
-        for sw in sql_ctx.get("stale_warnings") or []:
-            warnings.append(str(sw))
+        warnings.extend(stale_warnings)
         if assumptions:
             warnings.append("Assumptions: " + "; ".join(assumptions))
         for c in conflicts:
@@ -141,12 +191,23 @@ async def run_generate_response(state: AgentState, runtime: AgentRuntime) -> dic
         if blocked_reason:
             warnings.insert(0, blocked_reason)
             answer_out = blocked_reason + _format_conflict_appendix(conflicts)
+            assessment = compute_confidence(
+                decision="needs_sql",
+                sources=sources,
+                conflicts=conflicts,
+                stale_warnings_count=_stale_source_count(sources, stale_warnings),
+                is_sql=True,
+                sql_validated=False,
+                sql_executed=False,
+                sql_blocked_status=blocked_status,
+                weights=weights,
+            )
             resp = AgentResponse(
+                response_id=response_id,
                 answer=answer_out,
-                status="conflicting"
-                if (blocked_status == "conflicting" or conflicts)
-                else "partial",
-                confidence=None,
+                status=assessment.status,
+                confidence=assessment.score,
+                confidence_breakdown=assessment.model_dump(mode="json"),
                 metric=primary_metric,
                 sources=sources,  # type: ignore[arg-type]
                 owner=owner,
@@ -217,13 +278,33 @@ async def run_generate_response(state: AgentState, runtime: AgentRuntime) -> dic
 
             if conflicts:
                 answer_text = f"{answer_text}{_format_conflict_appendix(conflicts)}"
-            status_out: ResponseStatus = (
-                "conflicting" if conflicts else ("partial" if llm_degraded else "verified")
+
+            cleaned_text, raw_claims, stripped_ids, _ungrounded = extract_and_verify_claims(
+                answer_text,
+                valid_source_ids,
+                sql_executed=True,
+                query_execution_id=str(qr_data.get("execution_id")),
+            )
+            assessment = compute_confidence(
+                decision="needs_sql",
+                sources=sources,
+                conflicts=conflicts,
+                stale_warnings_count=_stale_source_count(sources, stale_warnings),
+                is_sql=True,
+                sql_validated=True,
+                sql_executed=True,
+                sql_truncated=bool(qr_data.get("truncated")),
+                stripped_citations=len(stripped_ids),
+                llm_degraded=llm_degraded,
+                weights=weights,
             )
             resp = AgentResponse(
-                answer=answer_text,
-                status=status_out,
-                confidence=None,
+                response_id=response_id,
+                answer=cleaned_text,
+                status=assessment.status,
+                confidence=assessment.score,
+                confidence_breakdown=assessment.model_dump(mode="json"),
+                claims=[ClaimAttribution.model_validate(c) for c in raw_claims],
                 metric=primary_metric,
                 sources=sources,  # type: ignore[arg-type]
                 owner=owner,
@@ -237,7 +318,7 @@ async def run_generate_response(state: AgentState, runtime: AgentRuntime) -> dic
                     "generate_response",
                     started,
                     tool_calls=tool_calls or ["sql_result_summary"],
-                    detail=f"status={status_out} rows={qr_data.get('row_count')}",
+                    detail=f"status={assessment.status} rows={qr_data.get('row_count')}",
                 )
             )
             return {
@@ -246,13 +327,25 @@ async def run_generate_response(state: AgentState, runtime: AgentRuntime) -> dic
                 "step_count": int(state.get("step_count", 0)) + 1,
             }
 
-        # SQL validation or execution failed after repair retries
         failure_reasons = "; ".join(repair_errs) if repair_errs else "Unable to validate SQL query."
         warnings.extend(repair_errs)
+        assessment = compute_confidence(
+            decision="needs_sql",
+            sources=sources,
+            conflicts=conflicts,
+            stale_warnings_count=_stale_source_count(sources, stale_warnings),
+            is_sql=True,
+            sql_validated=bool((state.get("sql_validation") or {}).get("ok")),
+            sql_executed=False,
+            sql_failed=True,
+            weights=weights,
+        )
         resp = AgentResponse(
+            response_id=response_id,
             answer=f"SQL query could not be executed safely: {failure_reasons}",
             status="error",
-            confidence=None,
+            confidence=assessment.score,
+            confidence_breakdown=assessment.model_dump(mode="json"),
             metric=primary_metric,
             sources=sources,  # type: ignore[arg-type]
             owner=owner,
@@ -272,8 +365,7 @@ async def run_generate_response(state: AgentState, runtime: AgentRuntime) -> dic
             "step_count": int(state.get("step_count", 0)) + 1,
         }
 
-    # decision == "answer" -> single grounded LLM synthesis call with strict source citation check
-    valid_source_ids = {str(s["source_id"]) for s in sources}
+    # decision == "answer"
     evidence_blocks = "\n".join(
         wrap_evidence_block(
             str(s["source_id"]),
@@ -335,37 +427,46 @@ async def run_generate_response(state: AgentState, runtime: AgentRuntime) -> dic
             prefix_note="Grounded evidence summary (LLM fallback):",
         )
 
-    if not llm_degraded:
-        cleaned_text, stripped_ids = verify_response_citations(answer_text, valid_source_ids)
-        if stripped_ids:
-            warnings.append(
-                "Stripped ungrounded citation(s) not present in retrieved evidence: "
-                f"{', '.join(stripped_ids)}"
-            )
-        answer_text = cleaned_text
-        if conflicts:
-            # Ensure competing definitions with authority levels are always surfaced explicitly
-            appendix = _format_conflict_appendix(conflicts)
-            if "Conflicting or competing definitions" not in answer_text:
-                answer_text = f"{answer_text}{appendix}"
+    cleaned_text, raw_claims, stripped_ids, ungrounded_count = extract_and_verify_claims(
+        answer_text,
+        valid_source_ids,
+        sql_executed=False,
+    )
+    if stripped_ids:
+        warnings.append(
+            "Stripped ungrounded citation(s) not present in retrieved evidence: "
+            f"{', '.join(stripped_ids)}"
+        )
+    if ungrounded_count > 0:
+        warnings.append(
+            f"Removed or flagged {ungrounded_count} unsupported claim(s) without valid evidence."
+        )
+    answer_text = cleaned_text
+
+    if conflicts and "Conflicting or competing definitions" not in answer_text:
+        answer_text = f"{answer_text}{_format_conflict_appendix(conflicts)}"
 
     for c in conflicts:
         warnings.append(f"[{c.get('conflict_type')}] {c.get('suggested_resolution')}")
 
-    status_out: ResponseStatus
-    if conflicts:
-        status_out = "conflicting"
-    elif llm_degraded or errors:
-        status_out = "partial"
-    elif any(s.get("authority_level") == "authoritative" for s in sources):
-        status_out = "verified"
-    else:
-        status_out = "partial"
+    assessment = compute_confidence(
+        decision=decision,
+        sources=sources,
+        conflicts=conflicts,
+        stale_warnings_count=_stale_source_count(sources, []),
+        is_sql=False,
+        stripped_citations=len(stripped_ids) + ungrounded_count,
+        llm_degraded=llm_degraded,
+        weights=weights,
+    )
 
     resp = AgentResponse(
+        response_id=response_id,
         answer=answer_text,
-        status=status_out,
-        confidence=None,  # Explicitly computed in Phase 9 deterministic formula
+        status=assessment.status,
+        confidence=assessment.score,
+        confidence_breakdown=assessment.model_dump(mode="json"),
+        claims=[ClaimAttribution.model_validate(c) for c in raw_claims],
         metric=primary_metric,
         sources=sources,  # type: ignore[arg-type]
         owner=owner,
@@ -380,7 +481,7 @@ async def run_generate_response(state: AgentState, runtime: AgentRuntime) -> dic
             started,
             status="ok" if not llm_degraded else "error",
             tool_calls=tool_calls,
-            detail=f"status={status_out} citations={len(sources)}",
+            detail=f"status={assessment.status} conf={assessment.score} claims={len(raw_claims)}",
         )
     )
     return {

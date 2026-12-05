@@ -40,6 +40,7 @@ from app.metadata.base.models import (
 )
 from app.metadata.providers.openmetadata.adapter import OpenMetadataAdapter
 from app.metadata.providers.openmetadata.client import OpenMetadataClient
+from tests.auth_helpers import auth_headers
 
 
 def _is_tcp_reachable(url_or_dsn: str, timeout: float = 1.0) -> bool:
@@ -64,7 +65,9 @@ async def _api_client() -> AsyncIterator[tuple[httpx.AsyncClient, object]]:
     app = create_app(settings=settings)
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://testserver", headers=auth_headers(app)
+        ) as client:
             yield client, app.state.db_session_factory
 
 

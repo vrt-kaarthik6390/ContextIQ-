@@ -12,6 +12,7 @@ from app.db.session import get_db_session
 from app.rag.ingestion.loaders import UnsupportedDocumentFormatError
 from app.rag.ingestion.pipeline import DocumentIngestionService
 from app.rag.schemas import DocumentIngestResult, DocumentResponse, ReindexResponse
+from app.security.auth import AuthenticatedUser, require_roles
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -52,6 +53,7 @@ async def upload_document(
 async def list_documents(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
 ) -> list[DocumentResponse]:
     """List ingested documents."""
     return await _get_ingestion(request).list_documents(session)
@@ -62,6 +64,7 @@ async def delete_document(
     doc_id: UUID,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
 ) -> None:
     """Delete an ingested document from PostgreSQL, ChromaDB, and CECG."""
     deleted = await _get_ingestion(request).delete_document(session, doc_id)
@@ -73,6 +76,7 @@ async def delete_document(
 async def reindex_documents(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    _user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
 ) -> ReindexResponse:
     """Re-upsert all stored document chunks into ChromaDB using cached embeddings."""
     return await _get_ingestion(request).reindex_all(session)

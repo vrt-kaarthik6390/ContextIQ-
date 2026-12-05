@@ -15,6 +15,7 @@ import pytest
 
 from app.core.config import Settings, get_settings
 from app.main import create_app
+from tests.auth_helpers import auth_headers
 
 
 def _is_tcp_reachable(database_url: str, timeout: float = 1.0) -> bool:
@@ -29,7 +30,7 @@ def _is_tcp_reachable(database_url: str, timeout: float = 1.0) -> bool:
 
 
 @asynccontextmanager
-async def _api_client() -> AsyncIterator[httpx.AsyncClient]:
+async def _api_client() -> AsyncIterator[tuple[httpx.AsyncClient, object]]:
     db_url = os.getenv("DATABASE_URL") or get_settings().DATABASE_URL
     if not _is_tcp_reachable(db_url):
         pytest.skip("ContextIQ app PostgreSQL is not reachable")
@@ -38,15 +39,17 @@ async def _api_client() -> AsyncIterator[httpx.AsyncClient]:
     app = create_app(settings=settings)
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            yield client
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://testserver", headers=auth_headers(app)
+        ) as client:
+            yield client, app
 
 
 async def test_mcp_server_crud_discovery_and_permission_guards() -> None:
     """Register mock stdio MCP server, test, list tools, and enforce admin + allowlist."""
     name = f"mock-mcp-api-{uuid.uuid4().hex[:8]}"
     secret_token = "mcp-api-secret-xyz"
-    async with _api_client() as client:
+    async with _api_client() as (client, app):
         create_res = await client.post(
             "/api/v1/mcp/servers",
             json={
@@ -83,9 +86,10 @@ async def test_mcp_server_crud_discovery_and_permission_guards() -> None:
             assert tools_by_name["create_entity"]["allowed"] is False
             assert tools_by_name["malformed_tool"]["allowed"] is False
 
-            # Missing admin role header -> 403
+            # Non-admin role (analyst) -> 403
             no_admin = await client.post(
                 f"/api/v1/mcp/servers/{server_id}/tools/search_metadata/invoke",
+                headers=auth_headers(app, username="analyst", role="analyst"),
                 json={"arguments": {"query": "monthly_active_users"}},
             )
             assert no_admin.status_code == 403
@@ -93,7 +97,6 @@ async def test_mcp_server_crud_discovery_and_permission_guards() -> None:
             # Admin + allowlisted tool -> 200
             ok_invoke = await client.post(
                 f"/api/v1/mcp/servers/{server_id}/tools/search_metadata/invoke",
-                headers={"X-ContextIQ-Role": "admin"},
                 json={"arguments": {"query": "monthly_active_users"}},
             )
             assert ok_invoke.status_code == 200
@@ -102,7 +105,6 @@ async def test_mcp_server_crud_discovery_and_permission_guards() -> None:
             # Admin + non-allowlisted tool -> 403
             denied_invoke = await client.post(
                 f"/api/v1/mcp/servers/{server_id}/tools/malformed_tool/invoke",
-                headers={"X-ContextIQ-Role": "admin"},
                 json={"arguments": {}},
             )
             assert denied_invoke.status_code == 403
@@ -110,7 +112,6 @@ async def test_mcp_server_crud_discovery_and_permission_guards() -> None:
             # Admin + write tool -> 403
             write_invoke = await client.post(
                 f"/api/v1/mcp/servers/{server_id}/tools/create_entity/invoke",
-                headers={"X-ContextIQ-Role": "admin"},
                 json={"arguments": {"name": "hack"}},
             )
             assert write_invoke.status_code == 403

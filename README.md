@@ -104,6 +104,8 @@ ContextIQ is a Universal Context-Aware Enterprise Intelligence Platform: databas
 - [Local Development Setup](docs/setup/local-dev.md)
 - [LangGraph Enterprise Intelligence Agent](docs/architecture/agent.md)
 - [Intelligent SQL Engine](docs/architecture/sql-engine.md)
+- [Deterministic Confidence & Provenance](docs/architecture/confidence.md)
+- [Security Architecture, RBAC & PII Governance](docs/architecture/security.md)
 
 ## Troubleshooting (WSL2 / Docker)
 

@@ -95,6 +95,9 @@ async def run_normalize_context(state: AgentState) -> dict[str, Any]:
         if sid and sid not in seen_source_ids:
             seen_source_ids.add(sid)
             prov = m.get("provenance") or {}
+            r_path = str(prov.get("retrieval_path") or "native")
+            if r_path not in ("native", "mcp", "local"):
+                r_path = "native"
             sources.append(
                 SourceCitation(
                     source_id=sid,
@@ -104,6 +107,9 @@ async def run_normalize_context(state: AgentState) -> dict[str, Any]:
                     provider=str(prov.get("provider") or "cecg"),
                     authority_level=m.get("authority_level") or "provisional",
                     snippet=str(m.get("content") or "")[:240],
+                    retrieval_path=r_path,  # type: ignore[arg-type]
+                    retrieved_at=prov.get("retrieved_at"),
+                    freshness=prov.get("freshness"),
                 ).model_dump(mode="json")
             )
         if primary_metric is None and m.get("source_type") in ("metric", "glossary_term"):
@@ -142,6 +148,7 @@ async def run_normalize_context(state: AgentState) -> dict[str, Any]:
         sid = str(s.get("source_id") or "")
         if sid and sid not in seen_source_ids:
             seen_source_ids.add(sid)
+            prov = s.get("provenance") or {}
             sources.append(
                 SourceCitation(
                     source_id=sid,
@@ -151,6 +158,9 @@ async def run_normalize_context(state: AgentState) -> dict[str, Any]:
                     provider=str(s.get("provider") or "database_adapter"),
                     authority_level="provisional",
                     snippet=str(s.get("content") or "")[:240],
+                    retrieval_path="native",
+                    retrieved_at=prov.get("retrieved_at"),
+                    freshness=prov.get("freshness") or "fresh",
                 ).model_dump(mode="json")
             )
 
@@ -168,6 +178,9 @@ async def run_normalize_context(state: AgentState) -> dict[str, Any]:
                     provider=str(prov.get("provider") or "chromadb"),
                     authority_level=d.get("authority_level") or "provisional",
                     snippet=str(d.get("content") or "")[:240],
+                    retrieval_path="local",
+                    retrieved_at=prov.get("retrieved_at"),
+                    freshness=prov.get("freshness") or "fresh",
                 ).model_dump(mode="json")
             )
 

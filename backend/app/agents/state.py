@@ -47,6 +47,17 @@ class SourceCitation(BaseModel):
     provider: str
     authority_level: Literal["authoritative", "provisional", "unreliable"]
     snippet: str | None = None
+    retrieval_path: Literal["native", "mcp", "local"] = "native"
+    retrieved_at: str | None = None
+    freshness: str | None = None
+
+
+class ClaimAttribution(BaseModel):
+    """Single factual claim paired with verifying evidence source IDs."""
+
+    statement: str
+    evidence_ids: list[str] = Field(default_factory=list)
+    grounded: bool = True
 
 
 class TraceStep(BaseModel):
@@ -60,11 +71,14 @@ class TraceStep(BaseModel):
 
 
 class AgentResponse(BaseModel):
-    """Canonical structured Phase 7 answer contract (confidence filled in Phase 9)."""
+    """Canonical structured answer contract with Phase 9 confidence & claim attribution."""
 
+    response_id: str | None = None
     answer: str
     status: ResponseStatus
     confidence: float | None = None
+    confidence_breakdown: dict[str, Any] | None = None
+    claims: list[ClaimAttribution] = Field(default_factory=list)
     metric: MetricSummary | None = None
     sources: list[SourceCitation] = Field(default_factory=list)
     owner: str | None = None
@@ -146,9 +160,12 @@ class AgentState(TypedDict, total=False):
     sql_metric_used: str | None
     sql_validation: dict[str, Any]
     sql_attempts: int
+    sql_attempt_log: list[dict[str, Any]]
     sql_repair_feedback: list[str]
     sql_blocked_reason: str | None
     sql_blocked_status: Literal["conflicting", "partial"] | None
+    filtered_restricted_assets: list[str]
+    permission_denied_reason: str | None
     query_result: dict[str, Any] | None
     response: dict[str, Any]
     trace: list[dict[str, Any]]

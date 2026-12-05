@@ -20,6 +20,7 @@ from app.database.connection.models import DataSource
 from app.database.execution.query_runner import run_validated_query
 from app.llm.base import LLMClient, LLMMessage, LLMResponse, TModel, TokenUsage, ToolDefinition
 from app.main import create_app
+from tests.auth_helpers import auth_headers
 
 
 class _ScriptedSqlLLM(LLMClient):
@@ -173,7 +174,9 @@ async def _sql_test_client(
         parsed = urlparse(settings.DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://"))
         assert parsed.hostname
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://testserver", headers=auth_headers(app)
+        ) as client:
             yield client, app, scripted_llm
 
 

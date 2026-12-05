@@ -39,6 +39,32 @@ class Settings(BaseSettings):
     SQL_LOW_CARDINALITY_MAX_VALUES: int = 15
     SQL_EXPLAIN_PREFLIGHT: bool = True
 
+    # Phase 9 Explainability & Confidence Weights
+    CONFIDENCE_WEIGHT_AUTHORITY: float = 0.30
+    CONFIDENCE_WEIGHT_FRESHNESS: float = 0.20
+    CONFIDENCE_WEIGHT_AGREEMENT: float = 0.20
+    CONFIDENCE_WEIGHT_COVERAGE: float = 0.15
+    CONFIDENCE_WEIGHT_VALIDATION: float = 0.15
+    CONFIDENCE_VERIFIED_THRESHOLD: float = 0.75
+    CONFIDENCE_PARTIAL_THRESHOLD: float = 0.40
+
+    # Phase 9 Authentication, Authorization, PII & Hardening
+    AUTH_JWT_SECRET: str = ""
+    AUTH_JWT_ALGORITHM: str = "HS256"
+    AUTH_JWT_ACCESS_EXPIRE_MINUTES: int = 30
+    AUTH_OIDC_ENABLED: bool = False
+    AUTH_OIDC_ISSUER: str = ""
+    AUTH_OIDC_AUDIENCE: str = "contextiq-api"
+    AUTH_OIDC_JWKS_URL: str = ""
+    AUTH_OIDC_ROLE_CLAIM: str = "realm_access.roles"
+    DEV_ADMIN_PASSWORD: str = ""
+    DEV_ANALYST_PASSWORD: str = ""
+    DEV_VIEWER_PASSWORD: str = ""
+    PII_ALLOW_ADMIN_UNMASKED: bool = False
+    RATE_LIMIT_CHAT_RPM: int = 30
+    RATE_LIMIT_SQL_RPM: int = 20
+    MAX_REQUEST_BODY_BYTES: int = 2097152
+
     # LLM & Embeddings (Phase 6)
     LLM_PROVIDER: Literal["gemini", "openai_compatible", "fake"] = "gemini"
     LLM_MODEL: str = "gemini-3.8-flash"

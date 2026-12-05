@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +25,8 @@ from app.mcp.models import (
     McpToolInfo,
     ToolResult,
 )
+from app.observability.audit import record_audit_event
+from app.security.auth import AuthenticatedUser, require_roles
 
 logger = structlog.get_logger("contextiq.mcp.api")
 router = APIRouter(prefix="/mcp", tags=["mcp"])
@@ -43,17 +45,6 @@ def _get_manager(request: Request) -> McpClientManager:
 
 def _get_cipher(request: Request) -> SecretsCipher:
     return request.app.state.secrets_cipher
-
-
-def _require_admin_placeholder(
-    x_contextiq_role: Annotated[str | None, Header(alias="X-ContextIQ-Role")] = None,
-) -> None:
-    """Temporary Phase 3 admin guard for direct tool invocation (full RBAC in Phase 9)."""
-    if (x_contextiq_role or "").strip().lower() != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Direct MCP tool invocation requires header 'X-ContextIQ-Role: admin'",
-        )
 
 
 def _to_runtime_config(row: McpServer, cipher: SecretsCipher) -> McpServerRuntimeConfig:
@@ -105,7 +96,9 @@ async def create_mcp_server(
     payload: McpServerCreate,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
 ) -> McpServerResponse:
+    _ = user
     """Validate transport config, encrypt credentials, and persist an MCP server."""
     if payload.transport == "stdio" and not payload.command:
         raise HTTPException(
@@ -164,7 +157,11 @@ async def create_mcp_server(
 
 
 @router.get("/servers", response_model=list[McpServerResponse], summary="List MCP servers")
-async def list_mcp_servers(session: DbSession) -> list[McpServerResponse]:
+async def list_mcp_servers(
+    session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
+) -> list[McpServerResponse]:
+    _ = user
     """List registered MCP servers without exposing encrypted credentials."""
     rows = (await session.scalars(select(McpServer).order_by(McpServer.created_at))).all()
     return [McpServerResponse.model_validate(r) for r in rows]
@@ -175,7 +172,12 @@ async def list_mcp_servers(session: DbSession) -> list[McpServerResponse]:
     response_model=McpServerResponse,
     summary="Get an MCP server configuration",
 )
-async def get_mcp_server(server_id: UUID, session: DbSession) -> McpServerResponse:
+async def get_mcp_server(
+    server_id: UUID,
+    session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
+) -> McpServerResponse:
+    _ = user
     """Retrieve a single MCP server configuration without credentials."""
     row = await _get_server_or_404(server_id, session)
     return McpServerResponse.model_validate(row)
@@ -190,7 +192,9 @@ async def delete_mcp_server(
     server_id: UUID,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
 ) -> Response:
+    _ = user
     """Disconnect any open MCP session and delete the server record."""
     row = await _get_server_or_404(server_id, session)
     await _get_manager(request).disconnect(str(server_id))
@@ -208,7 +212,9 @@ async def test_mcp_server(
     server_id: UUID,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
 ) -> McpServerTestResult:
+    _ = user
     """Verify MCP connection initialization and tool discovery."""
     row = await _get_server_or_404(server_id, session)
     cfg = _to_runtime_config(row, _get_cipher(request))
@@ -230,8 +236,10 @@ async def list_mcp_server_tools(
     server_id: UUID,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst"))],
     refresh: bool = False,
 ) -> list[McpToolInfo]:
+    _ = user
     """List discovered MCP tools and whether each tool is currently allowlisted."""
     row = await _get_server_or_404(server_id, session)
     cfg = _to_runtime_config(row, _get_cipher(request))
@@ -255,17 +263,26 @@ async def invoke_mcp_server_tool(
     payload: ToolInvokeRequest,
     request: Request,
     session: DbSession,
-    _: Annotated[None, Depends(_require_admin_placeholder)],
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
 ) -> ToolResult:
     """Invoke a permitted MCP tool enforcing admin role guard and allowlist."""
     row = await _get_server_or_404(server_id, session)
     cfg = _to_runtime_config(row, _get_cipher(request))
     try:
-        return await _get_manager(request).invoke_tool(
+        res = await _get_manager(request).invoke_tool(
             config=cfg,
             tool_name=tool_name,
             arguments=payload.arguments,
         )
+        await record_audit_event(
+            request.app.state.db_session_factory,
+            actor=user.username,
+            role=user.role,
+            action="mcp_tool_invoke",
+            resource=f"mcp:{row.name}/{tool_name}",
+            outcome="allowed",
+        )
+        return res
     except McpPermissionDenied as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except McpToolError as exc:

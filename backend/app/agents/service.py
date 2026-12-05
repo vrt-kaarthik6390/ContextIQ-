@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID
@@ -22,6 +23,9 @@ from app.agents.state import (
     ChatSessionSummary,
     TraceStep,
 )
+from app.governance.provenance import ResponseProvenance
+from app.observability.audit import record_audit_event
+from app.security.permissions import extract_user_identity
 
 
 class ChatSessionNotFoundError(Exception):
@@ -77,6 +81,68 @@ class ChatAgentService:
         await session.flush()
         return chat_sess
 
+
+    async def _persist_provenance_and_audit(
+        self,
+        session: AsyncSession,
+        *,
+        chat_sess: ChatSession,
+        asst_msg: ChatMessage,
+        payload: ChatRequest,
+        agent_resp: AgentResponse,
+        final_state: dict[str, Any],
+        trace_list: list[TraceStep],
+    ) -> UUID:
+        """Persist response_provenance row and emit audit_log event for this chat turn."""
+        try:
+            prov_id = UUID(str(agent_resp.response_id)) if agent_resp.response_id else uuid.uuid4()
+        except ValueError:
+            prov_id = uuid.uuid4()
+        agent_resp.response_id = str(prov_id)
+
+        username, role, _ = extract_user_identity(payload.user_context)
+        tools_called: list[str] = []
+        for step in trace_list:
+            for tc in step.tool_calls:
+                if tc not in tools_called:
+                    tools_called.append(tc)
+
+        provenance_row = ResponseProvenance(
+            id=prov_id,
+            session_id=chat_sess.id,
+            message_id=asst_msg.id,
+            actor_username=username,
+            actor_role=role,
+            question=payload.question,
+            status=agent_resp.status,
+            confidence=agent_resp.confidence,
+            confidence_breakdown=agent_resp.confidence_breakdown,
+            evidence_items=[s.model_dump(mode="json") for s in agent_resp.sources],
+            claims=[c.model_dump(mode="json") for c in agent_resp.claims],
+            tools_called=tools_called,
+            sql_attempts=list(final_state.get("sql_attempt_log") or []),
+            validation_result=final_state.get("sql_validation") or None,
+            data_source_used=final_state.get("selected_data_source") or None,
+        )
+        session.add(provenance_row)
+        await session.commit()
+
+        await record_audit_event(
+            self.runtime.session_factory,
+            actor=username,
+            role=role,
+            action="chat",
+            resource=f"session:{chat_sess.id}",
+            outcome="denied" if final_state.get("permission_denied_reason") else "allowed",
+            details={
+                "response_id": str(prov_id),
+                "intent": final_state.get("intent"),
+                "status": agent_resp.status,
+                "confidence": agent_resp.confidence,
+            },
+        )
+        return prov_id
+
     async def ask(self, session: AsyncSession, payload: ChatRequest) -> ChatResponse:
         """Execute a complete non-streaming chat turn and persist both messages."""
         chat_sess = await self._ensure_session(session, payload)
@@ -100,6 +166,8 @@ class ChatAgentService:
         agent_resp = _extract_agent_response(final_state)
         trace_list = [TraceStep.model_validate(t) for t in (final_state.get("trace") or [])]
 
+        if not agent_resp.response_id:
+            agent_resp.response_id = str(uuid.uuid4())
         asst_msg = ChatMessage(
             session_id=chat_sess.id,
             role="assistant",
@@ -110,6 +178,15 @@ class ChatAgentService:
         session.add(asst_msg)
         await session.commit()
         await session.refresh(asst_msg)
+        await self._persist_provenance_and_audit(
+            session,
+            chat_sess=chat_sess,
+            asst_msg=asst_msg,
+            payload=payload,
+            agent_resp=agent_resp,
+            final_state=final_state,
+            trace_list=trace_list,
+        )
 
         return ChatResponse(
             **agent_resp.model_dump(),
@@ -167,6 +244,8 @@ class ChatAgentService:
         agent_resp = _extract_agent_response(final_state)
         trace_list = [TraceStep.model_validate(t) for t in (final_state.get("trace") or [])]
 
+        if not agent_resp.response_id:
+            agent_resp.response_id = str(uuid.uuid4())
         asst_msg = ChatMessage(
             session_id=chat_sess.id,
             role="assistant",
@@ -177,6 +256,15 @@ class ChatAgentService:
         session.add(asst_msg)
         await session.commit()
         await session.refresh(asst_msg)
+        await self._persist_provenance_and_audit(
+            session,
+            chat_sess=chat_sess,
+            asst_msg=asst_msg,
+            payload=payload,
+            agent_resp=agent_resp,
+            final_state=final_state,
+            trace_list=trace_list,
+        )
 
         chat_resp = ChatResponse(
             **agent_resp.model_dump(),

@@ -30,6 +30,9 @@ from app.metadata.providers.factory import (
     UnsupportedMetadataProviderError,
 )
 from app.metadata.providers.models import MetadataProviderConfig
+from app.observability.audit import record_audit_event
+from app.security.auth import AuthenticatedUser, require_roles
+from app.security.permissions import extract_table_fqn, resolve_table_access_for_candidates
 
 logger = structlog.get_logger("contextiq.metadata_api")
 router = APIRouter(tags=["metadata"])
@@ -108,7 +111,9 @@ async def create_metadata_provider(
     payload: MetadataProviderCreate,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
 ) -> MetadataProviderResponse:
+    _ = user
     """Validate provider type, encrypt token at rest, and persist provider config."""
     factory = _get_factory(request)
     ptype = payload.provider_type.strip().lower()
@@ -170,7 +175,11 @@ async def create_metadata_provider(
     response_model=list[MetadataProviderResponse],
     summary="List registered metadata providers",
 )
-async def list_metadata_providers(session: DbSession) -> list[MetadataProviderResponse]:
+async def list_metadata_providers(
+    session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
+) -> list[MetadataProviderResponse]:
+    _ = user
     """List configured metadata providers without credentials."""
     rows = (
         await session.scalars(
@@ -188,7 +197,9 @@ async def list_metadata_providers(session: DbSession) -> list[MetadataProviderRe
 async def get_metadata_provider(
     provider_id: UUID,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
 ) -> MetadataProviderResponse:
+    _ = user
     """Return metadata provider configuration without credentials."""
     row = await _get_provider_or_404(provider_id, session)
     return MetadataProviderResponse.model_validate(row)
@@ -201,12 +212,23 @@ async def get_metadata_provider(
 )
 async def delete_metadata_provider(
     provider_id: UUID,
+    request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
 ) -> Response:
     """Delete a configured metadata provider."""
     row = await _get_provider_or_404(provider_id, session)
+    pname = row.name
     await session.delete(row)
     await session.commit()
+    await record_audit_event(
+        request.app.state.db_session_factory,
+        actor=user.username,
+        role=user.role,
+        action="metadata_provider_deleted",
+        resource=f"metadata_provider:{pname}",
+        outcome="allowed",
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -219,7 +241,9 @@ async def test_metadata_provider(
     provider_id: UUID,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
 ) -> MetadataConnectionTestResult:
+    _ = user
     """Ping the metadata provider API and verify authentication."""
     row = await _get_provider_or_404(provider_id, session)
     factory = _get_factory(request)
@@ -243,6 +267,7 @@ async def test_metadata_provider(
 async def search_metadata_assets(
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
     q: str = Query(default="*", min_length=1),
     provider: str | None = Query(default=None),
     asset_type: str | None = Query(default=None),
@@ -258,12 +283,27 @@ async def search_metadata_assets(
                 status_code=status.HTTP_501_NOT_IMPLEMENTED,
                 detail=f"Provider '{adapter.provider_name}' does not support asset search",
             )
-        return await adapter.search_assets(
+        assets = await adapter.search_assets(
             query=q,
             asset_type=asset_type,
             limit=limit,
             offset=offset,
         )
+        if user.role == "admin":
+            return assets
+        access = await resolve_table_access_for_candidates(
+            session,
+            username=user.username,
+            role=user.role,
+            candidate_names=[a.qualified_name for a in assets],
+            settings=request.app.state.settings,
+        )
+        denied = set(access.denied_tables)
+        return [
+            a
+            for a in assets
+            if (extract_table_fqn(a.qualified_name) or "") not in denied
+        ]
     except UnsupportedOperation as exc:
         raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=str(exc)) from exc
     except MetadataConnectionError as exc:
@@ -281,6 +321,7 @@ async def get_metadata_asset(
     asset_id: str,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
     provider: str | None = Query(default=None),
 ) -> MetadataAsset:
     """Retrieve a single metadata asset with schema, owners, tags, and provenance."""
@@ -292,7 +333,23 @@ async def get_metadata_asset(
                 status_code=status.HTTP_501_NOT_IMPLEMENTED,
                 detail=f"Provider '{adapter.provider_name}' does not support asset retrieval",
             )
-        return await adapter.get_asset(asset_id)
+        asset = await adapter.get_asset(asset_id)
+        if user.role != "admin":
+            fqn = extract_table_fqn(asset.qualified_name)
+            if fqn:
+                access = await resolve_table_access_for_candidates(
+                    session,
+                    username=user.username,
+                    role=user.role,
+                    candidate_names=[fqn],
+                    settings=request.app.state.settings,
+                )
+                if fqn in access.denied_tables:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Access denied for restricted catalog asset.",
+                    )
+        return asset
     except AssetNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except UnsupportedOperation as exc:
@@ -312,9 +369,11 @@ async def get_metadata_lineage(
     asset_id: str,
     request: Request,
     session: DbSession,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
     provider: str | None = Query(default=None),
     depth: int = Query(default=2, ge=1, le=5),
 ) -> LineageGraph:
+    _ = user
     """Retrieve lineage graph for an asset, returning 501 when unsupported."""
     factory = _get_factory(request)
     adapter = await _resolve_adapter_or_http_error(factory, session, provider)

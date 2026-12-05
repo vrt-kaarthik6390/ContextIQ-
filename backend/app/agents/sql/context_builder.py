@@ -24,6 +24,8 @@ from app.database.execution.dialects import (
 )
 from app.governance.models import GovConflict, GovMetric, GovMetricSource, GovOwner
 from app.governance.pii import classify_column_pii
+from app.security.permissions import ResolvedUserAccess
+from app.security.pii import identify_pii_columns
 
 _TOK_RE = re.compile(r"[a-z0-9_]+")
 _LOW_CARD_NAMES = frozenset(
@@ -77,6 +79,11 @@ class SqlContextBundle(BaseModel):
     dialect: str
     dialect_profile_text: str
     schema_allowlist: dict[str, list[str]]
+    denied_tables: list[str] = Field(default_factory=list)
+    blocked_pii_columns: list[str] = Field(default_factory=list)
+    pii_columns: dict[str, str] = Field(default_factory=dict)
+    pii_mode: str = "mask"
+    break_glass_used: bool = False
     candidate_tables: list[dict[str, Any]] = Field(default_factory=list)
     join_paths: list[str] = Field(default_factory=list)
     pii_columns_excluded: list[str] = Field(default_factory=list)
@@ -482,6 +489,7 @@ async def build_sql_context(
     scan_cache: dict[UUID, Any],
     settings: Settings,
     on_adapter_call: Any | None = None,
+    user_access: ResolvedUserAccess | None = None,
 ) -> SqlContextBundle:
     """Build minimal schema, FK join-path, PII-safe column, and metric guidance context."""
     profile: DialectProfile = get_dialect_profile(data_source.dialect)
@@ -499,13 +507,46 @@ async def build_sql_context(
         conflicts=conflicts,
     )
 
-    # Full allowlist covers every discovered table/view & column for validator
+    # Filter allowlist strictly through user_access when provided (RBAC enforcement)
     schema_allowlist: dict[str, list[str]] = {}
     table_by_fqn = {}
+    denied_tables: list[str] = list(user_access.denied_tables) if user_access else []
     for tbl in scan.tables:
         fqn = f"{tbl.schema_name}.{tbl.table_name}".lower()
-        table_by_fqn[fqn] = tbl
-        schema_allowlist[fqn] = [c.name.lower() for c in tbl.columns]
+        if user_access is not None and fqn not in user_access.allowed_tables:
+            if fqn not in denied_tables:
+                denied_tables.append(fqn)
+            continue
+        all_cols = [c.name.lower() for c in tbl.columns]
+        if user_access is not None:
+            allowed_cols = set(user_access.allowed_tables.get(fqn, []))
+            cols = (
+                all_cols
+                if "*" in allowed_cols
+                else [c for c in all_cols if c in allowed_cols]
+            )
+        else:
+            cols = all_cols
+        if cols:
+            table_by_fqn[fqn] = tbl
+            schema_allowlist[fqn] = cols
+
+    pii_map = (
+        dict(user_access.pii_columns)
+        if user_access and user_access.pii_columns
+        else identify_pii_columns(schema_allowlist)
+    )
+    pii_mode = user_access.pii_mode if user_access else "mask"
+    break_glass_used = bool(user_access.break_glass_used) if user_access else False
+    blocked_pii_columns = (
+        sorted(
+            col_fqn
+            for col_fqn in pii_map
+            if col_fqn.rsplit(".", 1)[0] in schema_allowlist
+        )
+        if pii_mode == "block"
+        else []
+    )
 
     # Build adjacency graph over FKs & inferred relationships for shortest join paths
     adj: dict[str, list[tuple[str, str]]] = {}
@@ -685,6 +726,11 @@ async def build_sql_context(
         dialect=profile.adapter_dialect,
         dialect_profile_text=profile.to_prompt_instructions(),
         schema_allowlist=schema_allowlist,
+        denied_tables=sorted(set(denied_tables)),
+        blocked_pii_columns=blocked_pii_columns,
+        pii_columns=pii_map,
+        pii_mode=pii_mode,
+        break_glass_used=break_glass_used,
         candidate_tables=candidate_tables_out,
         join_paths=join_paths[:8],
         pii_columns_excluded=pii_excluded,

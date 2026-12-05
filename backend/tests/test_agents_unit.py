@@ -216,7 +216,8 @@ async def test_generate_response_catches_ungrounded_citation_and_handles_quota()
 
     res1 = await run_generate_response(base_state, _mock_runtime(_HallucinatingCitationLLM()))
     resp1 = res1["response"]
-    assert resp1["confidence"] is None
+    assert isinstance(resp1["confidence"], float)
+    assert 0.0 <= resp1["confidence"] <= 1.0
     assert "[source:nonexistent-999]" not in resp1["answer"]
     assert any("nonexistent-999" in w for w in resp1["warnings"])
 

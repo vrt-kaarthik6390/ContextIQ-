@@ -19,8 +19,12 @@ async def run_validate_evidence(state: AgentState) -> dict[str, Any]:
     sources: list[dict[str, Any]] = list(canonical.get("sources") or [])
     conflicts: list[dict[str, Any]] = list(state.get("conflicts") or [])
 
-    if clarification:
-        decision: DecisionType = "clarify"
+    permission_denied_reason = state.get("permission_denied_reason")
+    if permission_denied_reason:
+        decision: DecisionType = "abstain"
+        reason = str(permission_denied_reason)
+    elif clarification:
+        decision = "clarify"
         reason = "Intent classifier confidence below threshold; clarification required."
     elif intent == "out_of_scope":
         decision = "abstain"

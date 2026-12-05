@@ -2,8 +2,31 @@
 
 import logging
 import sys
+from typing import Any
 
 import structlog
+
+from app.security.pii import redact_pii_text
+
+
+def _sanitize_log_value(value: Any) -> Any:
+    """Recursively redact PII patterns inside structured log values."""
+    if isinstance(value, str):
+        return redact_pii_text(value)
+    if isinstance(value, dict):
+        return {k: _sanitize_log_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_log_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_sanitize_log_value(item) for item in value)
+    return value
+
+
+def _redact_pii_processor(
+    _logger: Any, _method_name: str, event_dict: dict[str, Any]
+) -> dict[str, Any]:
+    """Structlog processor ensuring emails, phones, SSNs, and IPv4s never reach logs."""
+    return {k: _sanitize_log_value(v) for k, v in event_dict.items()}
 
 
 def configure_logging(log_level: str = "INFO", json_logs: bool = False) -> None:
@@ -19,6 +42,7 @@ def configure_logging(log_level: str = "INFO", json_logs: bool = False) -> None:
         structlog.processors.StackInfoRenderer(),
         structlog.processors.format_exc_info,
         structlog.processors.UnicodeDecoder(),
+        _redact_pii_processor,
     ]
 
     renderer: structlog.types.Processor = (

@@ -118,6 +118,8 @@ async def run_validated_query(
     max_rows: int = 1000,
     timeout_seconds: float = 15.0,
     prevalidated: ValidationResult | None = None,
+    denied_tables: Iterable[str] | None = None,
+    blocked_pii_columns: Iterable[str] | None = None,
 ) -> tuple[ExecutedQueryOutput | None, ValidationResult]:
     """Validate SQL unconditionally before executing via `adapter.execute_query`."""
     validation = prevalidated
@@ -127,6 +129,8 @@ async def run_validated_query(
             dialect=adapter.dialect,
             schema_allowlist=schema_allowlist,
             max_rows=max_rows,
+            denied_tables=denied_tables,
+            blocked_pii_columns=blocked_pii_columns,
         )
 
     if not validation.ok or not validation.normalized_sql:

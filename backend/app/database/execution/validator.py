@@ -218,6 +218,8 @@ def validate_sql(
     dialect: str,
     schema_allowlist: dict[str, Iterable[str]],
     max_rows: int = 1000,
+    denied_tables: Iterable[str] | None = None,
+    blocked_pii_columns: Iterable[str] | None = None,
 ) -> ValidationResult:
     """Validate SQL strictly via SQLGlot lexer/AST analysis in the target dialect."""
     profile: DialectProfile = get_dialect_profile(dialect)
@@ -331,6 +333,9 @@ def validate_sql(
 
     # 6. Allowlist & existence validation for tables and columns + schema qualification
     norm_tables, by_short_name = _normalize_schema_map(schema_allowlist)
+    denied_fqns = {t.strip().lower() for t in (denied_tables or ()) if t and t.strip()}
+    denied_short = {t.split(".", 1)[-1] for t in denied_fqns}
+    blocked_pii_set = {c.strip().lower() for c in (blocked_pii_columns or ()) if c and c.strip()}
     cte_map = _resolve_cte_definitions(tree)
     tables_touched: list[str] = []
     columns_touched: list[str] = []
@@ -356,6 +361,11 @@ def validate_sql(
 
         if schema_part:
             fqn = f"{schema_part}.{table_part}"
+            if fqn in denied_fqns and fqn not in norm_tables:
+                errors.append(
+                    f"Access denied: your role does not have permission to access table '{fqn}'."
+                )
+                continue
             if fqn not in norm_tables:
                 errors.append(
                     f"Table '{fqn}' does not exist in accessible schema allowlist. "
@@ -379,6 +389,11 @@ def validate_sql(
                 errors.append(
                     f"Table '{table_part}' is ambiguous across schemas: {', '.join(candidates)}. "
                     "Use schema.table qualification."
+                )
+            elif table_part in denied_short:
+                errors.append(
+                    f"Access denied: your role does not have permission to access "
+                    f"table '{table_part}'."
                 )
             else:
                 errors.append(
@@ -521,6 +536,35 @@ def validate_sql(
                     f"{t}({', '.join(norm_tables.get(t, [])[:6])})" for t in all_scope_bases[:4]
                 )
                 errors.append(f"Column '{col_name}' not found in scope tables [{avail_hint}].")
+
+    if blocked_pii_set:
+        # Block explicit PII columns AND SELECT * on tables containing blocked PII columns
+        for col_fqn in columns_touched:
+            if col_fqn in blocked_pii_set:
+                errors.append(
+                    f"Access denied: current role cannot select or filter PII column '{col_fqn}'."
+                )
+        for star_node in tree.find_all(exp.Star):
+            sel = _owning_select(star_node)
+            parent = star_node.parent
+            if isinstance(parent, exp.Column) and parent.table:
+                qual = parent.table.strip().lower()
+                bmap = select_scope_base.get(id(sel), {}) if sel is not None else {}
+                target_fqn = bmap.get(qual)
+                if target_fqn and any(p.startswith(f"{target_fqn}.") for p in blocked_pii_set):
+                    errors.append(
+                        f"Access denied: wildcard selection on '{target_fqn}' "
+                        "exposes restricted PII."
+                    )
+            elif isinstance(parent, exp.Select):
+                # Unqualified SELECT * touches all base tables in owning Select
+                bmap = select_scope_base.get(id(parent), {})
+                for target_fqn in set(bmap.values()):
+                    if any(p.startswith(f"{target_fqn}.") for p in blocked_pii_set):
+                        errors.append(
+                            f"Access denied: SELECT * on '{target_fqn}' "
+                            "would expose restricted PII."
+                        )
 
     if errors:
         return ValidationResult(

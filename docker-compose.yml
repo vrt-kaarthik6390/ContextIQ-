@@ -154,6 +154,23 @@ services:
       backend:
         condition: service_healthy
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    container_name: contextiq-keycloak
+    profiles: ["auth"]
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: "1.0"
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "${KEYCLOAK_PORT:-8080}:8080"
+    volumes:
+      - ./infrastructure/keycloak/contextiq-realm.json:/opt/keycloak/data/import/contextiq-realm.json:ro
+
 volumes:
   postgres_data:
   demo_pg_data:

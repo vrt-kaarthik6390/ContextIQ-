@@ -1,0 +1,60 @@
+{
+  "realm": "contextiq",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "roles": {
+    "realm": [
+      { "name": "admin", "description": "ContextIQ Administrator" },
+      { "name": "analyst", "description": "ContextIQ Data Analyst" },
+      { "name": "viewer", "description": "ContextIQ Read-Only Viewer" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "contextiq-api",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": false,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": true,
+      "redirectUris": ["http://localhost:3000/*"],
+      "webOrigins": ["http://localhost:3000"],
+      "protocolMappers": [
+        {
+          "name": "audience-contextiq-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "contextiq-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "admin",
+      "enabled": true,
+      "email": "admin@contextiq.local",
+      "credentials": [{ "type": "password", "value": "change-me-keycloak-admin", "temporary": false }],
+      "realmRoles": ["admin"]
+    },
+    {
+      "username": "analyst",
+      "enabled": true,
+      "email": "analyst@contextiq.local",
+      "credentials": [{ "type": "password", "value": "change-me-keycloak-analyst", "temporary": false }],
+      "realmRoles": ["analyst"]
+    },
+    {
+      "username": "viewer",
+      "enabled": true,
+      "email": "viewer@contextiq.local",
+      "credentials": [{ "type": "password", "value": "change-me-keycloak-viewer", "temporary": false }],
+      "realmRoles": ["viewer"]
+    }
+  ]
+}

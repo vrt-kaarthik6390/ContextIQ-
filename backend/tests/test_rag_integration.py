@@ -18,6 +18,7 @@ from app.core.config import Settings, get_settings
 from app.llm.base import LLMMessage
 from app.llm.factory import create_embedding_client, create_llm_client
 from app.main import create_app
+from tests.auth_helpers import auth_headers
 
 
 def _is_tcp_reachable(host: str, port: int, timeout: float = 1.0) -> bool:
@@ -58,7 +59,9 @@ async def _rag_api_client() -> AsyncIterator[tuple[httpx.AsyncClient, object]]:
     app = create_app(settings=test_settings)
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://testserver", headers=auth_headers(app)
+        ) as client:
             yield client, app
 
 

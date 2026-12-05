@@ -1,12 +1,14 @@
 """FastAPI application factory and entrypoint."""
 
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
 import structlog
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg.rows import dict_row
@@ -15,6 +17,8 @@ from psycopg_pool import AsyncConnectionPool
 from app.agents.runtime import AgentRuntime
 from app.agents.service import ChatAgentService
 from app.api import (
+    audit,
+    auth,
     chat,
     context,
     data_sources,
@@ -23,13 +27,19 @@ from app.api import (
     health,
     mcp,
     metadata,
+    responses,
     retrieve,
 )
 from app.context_graph.ingestion.sync import GraphSyncService
 from app.context_graph.service import ContextGraphService
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
-from app.core.middleware import RequestIDMiddleware
+from app.core.middleware import (
+    PerUserRateLimiter,
+    RequestIDMiddleware,
+    RequestSizeLimitMiddleware,
+    SecurityHeadersMiddleware,
+)
 from app.database.connection.manager import ConnectionManager
 from app.database.connection.registry import create_default_registry
 from app.database.connection.secrets import SecretsCipher
@@ -42,6 +52,7 @@ from app.rag.baseline import VectorOnlyBaselineRetriever
 from app.rag.ingestion.pipeline import DocumentIngestionService
 from app.rag.retrieval.hybrid import HybridRetriever
 from app.rag.vectorstore import ChromaVectorStore
+from app.security.auth import build_auth_provider, seed_dev_users_and_access
 
 logger = structlog.get_logger("contextiq.app")
 
@@ -49,6 +60,10 @@ logger = structlog.get_logger("contextiq.app")
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Construct and configure the FastAPI application instance."""
     app_settings = settings or get_settings()
+    if not app_settings.AUTH_JWT_SECRET and app_settings.APP_ENV in ("test", "development"):
+        app_settings = app_settings.model_copy(
+            update={"AUTH_JWT_SECRET": secrets.token_urlsafe(32)}
+        )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -170,6 +185,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.chat_agent_service = chat_agent_service
         app.state.langgraph_checkpointer = checkpointer
 
+        auth_provider = build_auth_provider(
+            app_settings, jwt_secret=app_settings.AUTH_JWT_SECRET
+        )
+        app.state.auth_provider = auth_provider
+        app.state.chat_rate_limiter = PerUserRateLimiter(
+            requests_per_minute=app_settings.RATE_LIMIT_CHAT_RPM
+        )
+        app.state.sql_rate_limiter = PerUserRateLimiter(
+            requests_per_minute=app_settings.RATE_LIMIT_SQL_RPM
+        )
+        try:
+            async with app.state.db_session_factory() as seed_sess:
+                await seed_dev_users_and_access(seed_sess, app_settings)
+        except Exception as exc:
+            logger.warning("security_seed_skipped", reason=str(exc))
+
         logger.info(
             "backend_started",
             app_name=app_settings.APP_NAME,
@@ -207,13 +238,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=app_settings.CORS_ORIGINS,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Break-Glass-PII"],
+    )
+    application.add_middleware(SecurityHeadersMiddleware)
+    application.add_middleware(
+        RequestSizeLimitMiddleware,
+        max_bytes=app_settings.MAX_REQUEST_BODY_BYTES,
+        path_overrides={f"{app_settings.API_V1_PREFIX}/documents": 15 * 1024 * 1024},
     )
     application.add_middleware(RequestIDMiddleware)
 
+    @application.exception_handler(Exception)
+    async def sanitized_unhandled_exception(_request: Request, exc: Exception) -> JSONResponse:
+        logger.error("unhandled_server_error", error_type=type(exc).__name__)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Internal server error."},
+        )
+
     application.include_router(health.router)
     application.include_router(health.router, prefix=app_settings.API_V1_PREFIX)
+    application.include_router(auth.router, prefix=app_settings.API_V1_PREFIX)
+    application.include_router(audit.router, prefix=app_settings.API_V1_PREFIX)
+    application.include_router(responses.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(data_sources.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(metadata.router, prefix=app_settings.API_V1_PREFIX)
     application.include_router(mcp.router, prefix=app_settings.API_V1_PREFIX)

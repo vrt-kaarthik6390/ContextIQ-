@@ -18,6 +18,7 @@ from sqlalchemy import delete
 from app.agents.models import ChatSession
 from app.core.config import Settings, get_settings
 from app.main import create_app
+from tests.auth_helpers import auth_headers
 
 
 def _is_tcp_reachable(host: str, port: int, timeout: float = 1.0) -> bool:
@@ -54,7 +55,9 @@ async def _agent_api_client() -> AsyncIterator[tuple[httpx.AsyncClient, object]]
     app = create_app(settings=test_settings)
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://testserver", headers=auth_headers(app)
+        ) as client:
             yield client, app
 
 
@@ -85,7 +88,9 @@ async def test_agent_routing_conflicts_abstention_and_sessions() -> None:
             assert app.state.agent_runtime.db_adapter_calls == 0
             assert b_def["intent"] == "metric_definition"
             assert b_def["status"] == "verified"
-            assert b_def["confidence"] is None
+            assert isinstance(b_def["confidence"], float)
+            assert 0.0 <= b_def["confidence"] <= 1.0
+            assert b_def.get("response_id")
             assert len(b_def["sources"]) >= 1
             assert not any(t["node"] == "discover_schema" for t in b_def["trace"])
 

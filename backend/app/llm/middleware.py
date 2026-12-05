@@ -15,6 +15,7 @@ import structlog
 
 from app.llm.base import LLMClient, LLMMessage, LLMResponse, TModel, ToolDefinition
 from app.llm.exceptions import LLMProviderError, LLMQuotaExceeded
+from app.security.pii import redact_pii_text
 
 logger = structlog.get_logger("contextiq.llm.middleware")
 
@@ -176,6 +177,14 @@ class InstrumentedLLMClient(LLMClient):
     def model_name(self) -> str:
         return self.inner.model_name
 
+    @staticmethod
+    def _scrub_messages(messages: list[LLMMessage]) -> list[LLMMessage]:
+        """Strip PII tokens from outgoing prompts before any LLM call or cache entry."""
+        return [
+            m.model_copy(update={"content": redact_pii_text(m.content)})
+            for m in messages
+        ]
+
     async def complete(
         self,
         messages: list[LLMMessage],
@@ -185,6 +194,7 @@ class InstrumentedLLMClient(LLMClient):
         tools: list[ToolDefinition] | None = None,
     ) -> LLMResponse:
         """Execute chat completion with cache, budget, rate limiting, and retry/backoff."""
+        messages = self._scrub_messages(messages)
         cache_key = DiskResponseCache.build_key(
             provider=self.provider_name,
             model=self.model_name,
@@ -236,6 +246,7 @@ class InstrumentedLLMClient(LLMClient):
         max_tokens: int = 1024,
     ) -> LLMResponse:
         """Execute structured completion with caching, budget, rate limit, and retry."""
+        messages = self._scrub_messages(messages)
         cache_key = DiskResponseCache.build_key(
             provider=self.provider_name,
             model=self.model_name,

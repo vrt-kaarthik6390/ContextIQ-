@@ -20,6 +20,8 @@ from app.context_graph.schemas import (
 )
 from app.context_graph.service import ContextGraphService
 from app.db.session import get_db_session
+from app.observability.audit import record_audit_event
+from app.security.auth import AuthenticatedUser, require_roles
 
 router = APIRouter(prefix="/context", tags=["context-graph"])
 
@@ -38,6 +40,7 @@ def _get_cg_service(request: Request) -> ContextGraphService:
 async def search_context_entities(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
     q: str | None = Query(default=None, description="Name, qualified name, or description query"),
     type: str | None = Query(default=None, description="Entity type filter"),
     status_filter: str | None = Query(default=None, alias="status", description="Status filter"),
@@ -119,8 +122,10 @@ async def get_entity_impact(
     entity_id: UUID,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
     max_depth: int = Query(default=5, ge=1, le=10),
 ) -> ImpactAnalysisResponse:
+    _ = user
     """Analyze downstream impacted datasets, business metrics, and dashboards."""
     svc = _get_cg_service(request)
     impact = await svc.get_impact(session=session, entity_id=entity_id, max_depth=max_depth)
@@ -132,23 +137,36 @@ async def get_entity_impact(
 @router.post("/sync", response_model=list[SyncRunResponse])
 async def sync_context_graph(
     request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin"))],
     payload: Annotated[SyncRequest | None, Body()] = None,
 ) -> list[SyncRunResponse]:
     """Synchronize registered data sources and/or metadata providers into the CECG."""
     svc = _get_cg_service(request)
     req_payload = payload or SyncRequest()
     try:
-        return await svc.trigger_sync(req_payload)
+        runs = await svc.trigger_sync(req_payload)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    await record_audit_event(
+        request.app.state.db_session_factory,
+        actor=user.username,
+        role=user.role,
+        action="context_sync",
+        resource="context_graph",
+        outcome="allowed",
+        details={"runs": len(runs)},
+    )
+    return runs
 
 
 @router.get("/sync-runs", response_model=list[SyncRunResponse])
 async def list_context_sync_runs(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
     limit: int = Query(default=25, ge=1, le=100),
 ) -> list[SyncRunResponse]:
+    _ = user
     """Return recent CECG sync execution audit logs."""
     svc = _get_cg_service(request)
     return await svc.list_sync_runs(session=session, limit=limit)
@@ -158,7 +176,9 @@ async def list_context_sync_runs(
 async def get_context_freshness(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    user: Annotated[AuthenticatedUser, Depends(require_roles("admin", "analyst", "viewer"))],
 ) -> FreshnessReportResponse:
+    _ = user
     """Report active vs stale entity counts and latest provider sync timestamps."""
     svc = _get_cg_service(request)
     return await svc.get_freshness_report(session)
